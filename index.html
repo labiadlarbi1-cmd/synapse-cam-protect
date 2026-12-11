@@ -128,13 +128,14 @@
             <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">
               <button class="btn btn-accent btn-block" id="btnOpenActiveModeSettings" type="button">⚙️ Réglages du mode Sécurité</button>
               <div class="grid-2">
-                <button class="btn btn-sm" id="btnCycleVideoDevice" type="button">📷 Optique auto</button>
                 <button class="btn btn-sm" id="btnScanUsb" type="button">🔌 Webcam USB</button>
+                <button class="btn btn-sm" id="btnToggleNativeMic" type="button">🎙️ Micro USB : Auto</button>
               </div>
               <div class="grid-2">
-                <button class="btn btn-sm" id="btnCamTorch" type="button">🔦 Torche</button>
+                <button class="btn btn-sm" id="btnCycleVideoDevice" type="button">📷 Optique auto</button>
                 <button class="btn btn-sm" id="btnEcoScreen" type="button">🌙 Écran noir</button>
               </div>
+              <button class="btn btn-sm btn-ghost" id="btnCamTorch" type="button" style="display:none;">🔦 Torche</button>
             </div>
             <div id="usbScanResult" class="hint" style="margin-top:6px;"></div>
           </div>

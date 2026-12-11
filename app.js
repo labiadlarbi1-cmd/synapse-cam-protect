@@ -59,6 +59,7 @@
     audioCtx: null,
     analyser: null,
     audioLevel: 0,
+    nativeUsbMicMode: false,
     nativeMic: { ws: null, ctx: null, proc: null, sink: null, dest: null, track: null, label: "" },
     vuTimer: null,
     analyzeTimer: null,
@@ -606,7 +607,7 @@
           src.buffer = buf;
           src.connect(dest);
           const now = ctx.currentTime;
-          if (nextPlayTime < now || nextPlayTime > now + 0.18) nextPlayTime = now + 0.03;
+          if (nextPlayTime < now || nextPlayTime > now + 0.35) nextPlayTime = now + 0.05;
           src.start(nextPlayTime);
           nextPlayTime += buf.duration;
         }
@@ -627,16 +628,9 @@
       vCons.facingMode = { ideal: state.facingMode };
     }
 
-    // Détection matérielle Android native : si un micro USB (webcam) est détecté sur la Box TV,
-    // on ouvre d'abord la vidéo seule puis on capture le micro USB en natif Android (AudioRecord TYPE_USB_DEVICE)
-    // pour éviter tout verrouillage / blocage sur le micro muet de la télécommande !
-    let preferNativeUsbMic = false;
-    if (isAndroid && typeof window.SynapseAndroid.getNativeAudioInfo === "function") {
-      try {
-        const na = JSON.parse(window.SynapseAndroid.getNativeAudioInfo());
-        if (na && na.ok && na.hasUsbMic) preferNativeUsbMic = true;
-      } catch (_) {}
-    }
+    // Démarrage 100 % stable (Auto = WebView standard). Le pilote natif Android AudioRecord
+    // n'est activé QUE lorsque l'utilisateur clique sur « 🎙️ Micro USB : Natif » (zéro crash au démarrage Box TV !).
+    const preferNativeUsbMic = !!state.nativeUsbMicMode && isAndroid && typeof window.SynapseAndroid.getNativeAudioInfo === "function";
 
     let stream = null;
     let usingNativeMicLabel = "";
@@ -667,14 +661,6 @@
       }
     }
 
-    // Fallback final Android : si aucun micro n'a été obtenu par WebView, basculer sur le pilote AudioRecord natif
-    if (stream && !stream.getAudioTracks().length && isAndroid && typeof window.SynapseAndroid.getNativeAudioInfo === "function") {
-      const nat = await startNativeUsbMicTrack();
-      if (nat && nat.track) {
-        stream.addTrack(nat.track);
-        usingNativeMicLabel = nat.isUsb ? "USB" : "Natif";
-      }
-    }
     if (stream && !stream.getAudioTracks().length) {
       try {
         const aStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
@@ -1837,6 +1823,21 @@
       $("usbScanResult").textContent = parts.join(" • ") || "Branchez votre webcam USB/OTG puis rescannez.";
       enumerateVideoDevices();
     };
+    if ($("btnToggleNativeMic")) {
+      $("btnToggleNativeMic").onclick = async () => {
+        if (!isAndroid || typeof window.SynapseAndroid.getNativeAudioInfo !== "function") {
+          toast("ℹ️ Sur PC/Navigateur, le micro USB est déjà géré directement.");
+          return;
+        }
+        state.nativeUsbMicMode = !state.nativeUsbMicMode;
+        $("btnToggleNativeMic").textContent = state.nativeUsbMicMode ? "🎙️ Micro USB : Natif" : "🎙️ Micro USB : Auto";
+        $("btnToggleNativeMic").classList.toggle("btn-ok", state.nativeUsbMicMode);
+        toast(state.nativeUsbMicMode ? "🎙️ Pilote Micro USB Natif activé…" : "🎙️ Retour en mode Micro Auto");
+        if (state.localRawStream) {
+          try { await startCameraStream(); } catch (_) {}
+        }
+      };
+    }
 
     // Modale Options Caméra & 4 Cartes Visuelles de Modes
     const applyCameraMode = (m) => {
