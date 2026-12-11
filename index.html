@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Synapse CAM Protect — Cockpit</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- ==================== ÉCRAN 0 : CHOIX DE RÔLE ==================== -->
+  <section id="screen-role" class="screen active">
+    <div class="role-center">
+      <div class="brand-shield" style="width:56px; height:56px; font-size:28px; border-radius:14px;">🛡️</div>
+      <h1 class="role-title">SYNAPSE <span>CAM</span> PROTECT</h1>
+      <p class="role-sub">Choisissez le rôle de cet appareil. Navigation fluide à la télécommande TV (5 touches), sur PC et sur smartphone.</p>
+
+      <div class="role-grid">
+        <button class="role-card" id="btnPickCamera" type="button">
+          <div class="ico">📷</div>
+          <h2>Mode CAMÉRA (Diffuseur)</h2>
+          <p>Pour votre <strong>Box Android + webcam USB</strong>, PC ou téléphone. Prend automatiquement le micro de la caméra et affiche le <strong>Code 6 chiffres + QR</strong>.</p>
+        </button>
+
+        <button class="role-card" id="btnPickMonitor" type="button">
+          <div class="ico">🖥️</div>
+          <h2>Mode COCKPIT (Surveiller)</h2>
+          <p>Pour votre <strong>téléphone (4G/5G ou Wi-Fi), PC ou TV</strong>. Toutes vos caméras sur 1 seul écran (Mur TV plein écran), son/voix, qualité 1-tap, enregistrement & Soirée.</p>
+        </button>
+      </div>
+
+      <button class="btn btn-ghost" id="btnPickPartyGuest" type="button" style="margin-top:20px;">
+        🎉 Rejoindre un Retour de Soirée (Invité)
+      </button>
+    </div>
+  </section>
+
+  <!-- ==================== ÉCRAN A : MODE CAMÉRA (1 SEUL ÉCRAN TV SANS SCROLL, ZÉRO CHOIX MICRO) ==================== -->
+  <section id="screen-camera" class="screen">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-shield">📷</div>
+        <div class="brand-name">SYNAPSE <span>CAM</span> <em>DIFFUSEUR</em></div>
+      </div>
+      <div class="row">
+        <div class="status-chip"><span class="dot" id="camDot"></span><span id="camStatusTxt">Arrêtée</span></div>
+        <button class="btn btn-sm" id="btnOpenCamOptions" type="button">⚙️ Options</button>
+        <button class="btn btn-ghost btn-sm" id="btnCamSwitchRole" type="button">⇄ Changer de rôle</button>
+      </div>
+    </header>
+
+    <div class="wrap">
+      <div class="cam-cockpit-grid">
+        <!-- Colonne Gauche : Vidéo + Gros Bouton MARCHE/ARRÊT + Qualité 1-Tap -->
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-head">
+            <span id="camTitleHead">Cam 1 / Salon</span>
+            <div class="row">
+              <span class="badge ok" id="camResBadge">--</span>
+              <span class="badge" id="camViewersBadge">0 spectateur</span>
+              <span class="badge warn" id="camBatBadge">🔋 --%</span>
+            </div>
+          </div>
+
+          <div class="video-stage">
+            <video id="camPreview" autoplay playsinline muted></video>
+            <canvas id="camPrivacyCanvas" style="display:none;"></canvas>
+            <div class="hud-top">
+              <span class="hud-chip" id="camHudMode">🛡️ Sécurité</span>
+              <span class="hud-chip" id="camHudTime">--:--:--</span>
+            </div>
+            <div class="hud-bot">
+              <span class="hud-chip" id="camHudGps" style="display:none; color:var(--ok);">📍 GPS ACTIF</span>
+              <span class="hud-chip" id="camHudTalk" style="display:none; background:#134e3a; color:#ecfdf5;">🔊 Voix entrante</span>
+            </div>
+          </div>
+
+          <div style="margin-top:12px;">
+            <button class="btn btn-ok power-btn" id="btnToggleBroadcast" type="button">🟢 MARCHE — Démarrer la caméra</button>
+          </div>
+
+          <div class="row" style="margin-top:10px;">
+            <span class="hint">Qualité :</span>
+            <div class="pill-group" id="camQualityBar">
+              <button class="q-pill" data-q="360p" type="button">Eco 360p</button>
+              <button class="q-pill" data-q="480p" type="button">SD 480p</button>
+              <button class="q-pill active" data-q="720p" type="button">HD 720p</button>
+              <button class="q-pill" data-q="1080p" type="button">FHD 1080p</button>
+              <button class="q-pill" data-q="2160p" type="button">4K Max</button>
+            </div>
+          </div>
+          <div id="incomingAudioContainer" style="display:none;"></div>
+        </div>
+
+        <!-- Colonne Droite : Code 6 chiffres + QR + 3 boutons simples (Zéro choix micro, Zéro scroll !) -->
+        <div class="card" style="margin-bottom:0; display:flex; flex-direction:column; justify-content:space-between;">
+          <div>
+            <div class="pair-code-box">
+              <div style="flex:1; min-width:150px;">
+                <div class="hint" style="font-weight:700; color:var(--text);">CODE DE JUMELAGE (1 SEULE FOIS)</div>
+                <div class="big-code" id="camPairCodeDisplay">--- ---</div>
+                <div class="hint" id="camNetworkSummary">Appuyez sur MARCHE pour activer le code et l'auto-détection Wi-Fi.</div>
+              </div>
+              <div class="qr-box" id="camPairQr" style="display:none;"></div>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:9px;">
+              <button class="btn btn-block" id="btnCycleVideoDevice" type="button">📷 Optique : Détection automatique</button>
+              <button class="btn btn-accent btn-block" id="btnScanUsb" type="button">🔌 Scanner Webcam USB (Box Android)</button>
+              <div class="grid-2">
+                <button class="btn" id="btnCamTorch" type="button">🔦 Torche</button>
+                <button class="btn" id="btnEcoScreen" type="button">🌙 Écran noir</button>
+              </div>
+            </div>
+            <div id="usbScanResult" class="hint" style="margin-top:8px;"></div>
+          </div>
+
+          <div class="hint" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+            Le micro de cette caméra est actif automatiquement pour vos appareils de surveillance. Utilisez <strong>⚙️ Options</strong> pour le nom, les modes (Bébé / Senior / Ado) ou le GPS.
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MODALE OPTIONS CAMÉRA (100 % FLÈCHES TV, ZÉRO CURSEUR RANGE) ==================== -->
+  <div id="camOptionsModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="row-between" style="margin-bottom:10px;">
+        <h3 style="margin:0;">⚙️ Options de cette caméra</h3>
+        <button class="btn btn-sm" id="btnCloseCamOptions" type="button">✕ Fermer</button>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label class="lbl" for="camNameInput">Nom de la caméra</label>
+          <input type="text" id="camNameInput" value="Cam 1 / Salon" placeholder="Ex: Cam 1 / Garage">
+        </div>
+        <div>
+          <label class="lbl">Zone</label>
+          <div class="pill-group" id="camZonePills">
+            <button class="q-pill active" data-zone="Sécurité" type="button">Sécurité</button>
+            <button class="q-pill" data-zone="Bébé" type="button">Bébé</button>
+            <button class="q-pill" data-zone="Senior" type="button">Senior</button>
+            <button class="q-pill" data-zone="Ado" type="button">Ado</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+      <label class="lbl">Mode actif</label>
+      <div class="pill-group" id="camModePills">
+        <button class="q-pill active" data-mode="security" type="button">🛡️ Sécurité</button>
+        <button class="q-pill" data-mode="baby" type="button">👶 Bébé</button>
+        <button class="q-pill" data-mode="senior" type="button">🧓 Senior</button>
+        <button class="q-pill" data-mode="teen" type="button">🎒 Ado</button>
+      </div>
+
+      <!-- Options Sécurité (3 boutons Basse / Moyenne / Haute -> ZÉRO CURSEUR RANGE !) -->
+      <div id="panel-mode-security" style="margin-top:10px;">
+        <div class="row">
+          <button class="btn btn-sm" id="btnToggleMotion" type="button">Mouvement : OFF</button>
+          <button class="btn btn-sm" id="btnToggleSound" type="button">Bruit fort : OFF</button>
+        </div>
+        <div id="motionSensBox" style="display:none; margin-top:8px;">
+          <label class="lbl">Sensibilité mouvement</label>
+          <div class="pill-group" id="motionSensPills">
+            <button class="q-pill" data-sens="35" type="button">Basse</button>
+            <button class="q-pill active" data-sens="55" type="button">Moyenne</button>
+            <button class="q-pill" data-sens="80" type="button">Haute</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Options Bébé -->
+      <div id="panel-mode-baby" style="display:none; margin-top:10px;">
+        <div class="row" style="margin-bottom:8px;">
+          <button class="btn btn-sm" id="btnToggleCry" type="button">Alerte pleurs : OFF</button>
+          <button class="btn btn-sm" id="btnToggleAutoLullaby" type="button">Berceuse auto : OFF</button>
+        </div>
+        <div class="row">
+          <select id="selectLullabyCam" style="flex:1;"></select>
+          <button class="btn btn-purple btn-sm" id="btnPlayLullabyCam" type="button">▶️ Jouer</button>
+          <button class="btn btn-sm" id="btnStopLullabyCam" type="button">⏹️</button>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <label class="btn btn-sm" style="cursor:pointer;">📁 MP3<input type="file" id="inputCustomLullaby" accept="audio/*" style="display:none;"></label>
+          <button class="btn btn-sm" id="btnRecordParentVoice" type="button">🎙️ Enregistrer ma voix (15s)</button>
+        </div>
+      </div>
+
+      <!-- Options Senior -->
+      <div id="panel-mode-senior" style="display:none; margin-top:10px;">
+        <div class="row">
+          <button class="btn btn-sm" id="btnToggleFall" type="button">Détection chute : OFF</button>
+          <button class="btn btn-sm" id="btnToggleSilhouette" type="button">Silhouette intimité : OFF</button>
+          <button class="btn btn-danger btn-sm" id="btnTestFallSos" type="button">🆘 Test SOS</button>
+        </div>
+      </div>
+
+      <!-- Options Ado -->
+      <div id="panel-mode-teen" style="display:none; margin-top:10px;">
+        <label class="lbl">Fréquence balise GPS</label>
+        <div class="pill-group" id="teenIntervalPills">
+          <button class="q-pill" data-min="15" type="button">15 min</button>
+          <button class="q-pill active" data-min="30" type="button">30 min</button>
+          <button class="q-pill" data-min="60" type="button">60 min</button>
+        </div>
+        <div class="row" style="margin-top:10px;">
+          <button class="btn btn-accent btn-sm" id="btnTeenPingNow" type="button">📍 Envoyer position</button>
+          <button class="btn btn-ok btn-sm" id="btnTeenArrived" type="button">✅ Bien arrivé(e)</button>
+          <button class="btn btn-danger btn-sm" id="btnTeenSos" type="button">🆘 SOS Urgent</button>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+      <div class="row-between">
+        <button class="btn btn-sm" id="btnToggleCamGps" type="button">📍 Localisation GPS : OFF</button>
+        <span class="badge" id="camGpsCoordText">OFF</span>
+      </div>
+      <div id="geofenceRow" class="pill-group" style="margin-top:8px; display:none;">
+        <button class="q-pill active" data-geo="0" type="button">Zone : OFF</button>
+        <button class="q-pill" data-geo="200" type="button">200 m</button>
+        <button class="q-pill" data-geo="500" type="button">500 m</button>
+        <button class="q-pill" data-geo="2000" type="button">2 km</button>
+        <button class="btn btn-sm" id="btnSetGeofenceHome" type="button">📌 Fixer centre</button>
+      </div>
+
+      <div class="divider"></div>
+      <label class="lbl" for="camCloudInput">Relais Cloud 4G/5G</label>
+      <input type="url" id="camCloudInput" placeholder="https://synapse-cam-protect.onrender.com">
+    </div>
+  </div>
+
+  <!-- ==================== ÉCRAN B : COCKPIT SURVEILLANCE (TV / PC / SMARTPHONE) ==================== -->
+  <section id="screen-monitor" class="screen">
+    <button class="btn btn-sm tv-wall-exit" id="btnExitTvWall" type="button">⬅️ Quitter Mur TV</button>
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-shield">🖥️</div>
+        <div class="brand-name">SYNAPSE <span>CAM</span> <em>COCKPIT</em></div>
+      </div>
+      <div class="row">
+        <div class="status-chip"><span class="dot" id="monDot"></span><span id="monStatusTxt">En attente</span></div>
+        <button class="btn btn-accent btn-sm" id="btnEnterTvWall" type="button">📺 Mur TV</button>
+        <button class="btn btn-ok btn-sm" id="btnOpenAddCam" type="button">+ Caméra</button>
+        <button class="btn btn-danger btn-sm" id="btnEmergencyTop" type="button">🚨 17/112</button>
+        <button class="btn btn-ghost btn-sm" id="btnMonSwitchRole" type="button">⇄ Rôle</button>
+      </div>
+    </header>
+
+    <div class="wrap with-bottom-nav">
+      <!-- ONGLET 1 : MUR DE CAMÉRAS -->
+      <div id="tab-cameras" class="mon-tab active">
+        <div class="row-between mon-toolbar" style="margin-bottom:10px;">
+          <div class="pill-group" id="gridColsPills">
+            <span class="badge ok" id="monCamCount">0 caméra</span>
+            <button class="q-pill active" data-cols="auto" type="button">Auto</button>
+            <button class="q-pill" data-cols="1" type="button">1</button>
+            <button class="q-pill" data-cols="2" type="button">2</button>
+            <button class="q-pill" data-cols="4" type="button">4</button>
+            <button class="q-pill" data-cols="6" type="button">6</button>
+          </div>
+          <div class="row">
+            <button class="btn btn-sm" id="btnMonBgAudio" type="button">🎧 Fond : OFF</button>
+            <button class="btn btn-accent btn-sm" id="btnOpenShareModal" type="button">🔗 Partager</button>
+          </div>
+        </div>
+
+        <div id="mosaicGrid" class="mosaic-grid"></div>
+
+        <div class="card alerts-card" style="margin-top:12px;">
+          <div class="card-head">
+            <span>🔔 Alertes & Retours en direct</span>
+            <button class="btn btn-ghost btn-sm" id="btnClearAlerts" type="button">Effacer</button>
+          </div>
+          <div id="alertList" class="alert-list"><div class="hint">Aucune alerte pour le moment.</div></div>
+        </div>
+      </div>
+
+      <!-- ONGLET 2 : RETOUR DE SOIRÉE ENTRE AMIS -->
+      <div id="tab-party" class="mon-tab">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><span>🎉 Salon « Retour de Soirée » (Hôte)</span><span class="badge pink">Éphémère</span></div>
+            <p class="hint">Vos invités scannent le QR Code en partant (aucune appli à installer) et cliquent <strong>« Bien rentré »</strong> en arrivant chez eux. Leur GPS s'efface aussitôt.</p>
+            <div class="grid-2">
+              <div><label class="lbl">Nom de la soirée</label><input type="text" id="partyTitleInput" value="Réveillon entre amis"></div>
+              <div><label class="lbl">Votre prénom</label><input type="text" id="partyHostInput" value="Hôte"></div>
+            </div>
+            <div class="row" style="margin-top:10px;">
+              <select id="partyDurationSelect" style="flex:1;">
+                <option value="6">Expire dans 6 h</option>
+                <option value="12" selected>Expire dans 12 h</option>
+                <option value="24">Expire dans 24 h</option>
+              </select>
+              <button class="btn btn-pink" id="btnCreateParty" type="button">✨ Ouvrir le salon</button>
+            </div>
+            <div id="partyHostPanel" style="display:none; margin-top:12px;">
+              <div class="divider"></div>
+              <div class="row-between">
+                <div><strong id="partyActiveTitle"></strong> • Code <strong class="mono" id="partyActiveCode"></strong></div>
+                <button class="btn btn-danger btn-sm" id="btnCloseParty" type="button">🔒 Clôturer</button>
+              </div>
+              <div class="row" style="margin:10px 0; align-items:flex-start;">
+                <div class="qr-box" id="partyQrBox"></div>
+                <div style="flex:1; min-width:170px;">
+                  <div class="mono" id="partyShareUrl" style="background:#0c1118; padding:8px; border-radius:8px; border:1px solid var(--border); margin-bottom:8px;"></div>
+                  <div class="row">
+                    <button class="btn btn-accent btn-sm" id="btnCopyPartyLink" type="button">📋 Copier</button>
+                    <button class="btn btn-sm" id="btnSharePartyLink" type="button">📤 Envoyer</button>
+                  </div>
+                </div>
+              </div>
+              <div id="partyGuestsList"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">🚗 Je suis Invité(e) — Mon Retour</div>
+            <div class="grid-2">
+              <div><label class="lbl">Code du salon</label><input type="text" id="guestPartyCodeInput" placeholder="Ex: A4F9B2" style="text-transform:uppercase;"></div>
+              <div><label class="lbl">Votre prénom</label><input type="text" id="guestNameInput" placeholder="Ex: Camille"></div>
+            </div>
+            <button class="btn btn-accent btn-block" id="btnJoinPartyGuest" style="margin-top:10px;" type="button">🔗 Rejoindre</button>
+            <div id="guestPartyControls" style="display:none; margin-top:12px;">
+              <div class="divider"></div>
+              <div class="row-between" style="margin-bottom:10px;">
+                <strong id="guestPartyTitle">Salon</strong>
+                <span class="badge ok" id="guestPartyStatusBadge">À la soirée</span>
+              </div>
+              <div class="grid-2">
+                <button class="btn btn-accent" id="btnGuestDepart" style="padding:14px;" type="button">🚗 Je pars (Suivi GPS)</button>
+                <button class="btn btn-ok" id="btnGuestArrived" style="padding:14px;" type="button">✅ Bien rentré(e) !</button>
+              </div>
+              <button class="btn btn-danger btn-block" id="btnGuestSos" style="margin-top:8px; padding:13px;" type="button">🆘 Problème sur la route (SOS)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ONGLET 3 : PREUVES & ENREGISTREMENTS -->
+      <div id="tab-recordings" class="mon-tab">
+        <div class="card">
+          <div class="card-head">
+            <span>🎬 Preuves & Enregistrements (Téléphone + Disque Dur PC)</span>
+            <button class="btn btn-sm btn-accent" id="btnRefreshRecs" type="button">🔄 Actualiser</button>
+          </div>
+          <div id="recordingsList"><div class="hint">Aucun enregistrement pour le moment.</div></div>
+        </div>
+      </div>
+
+      <!-- ONGLET 4 : RÉGLAGES -->
+      <div id="tab-settings" class="mon-tab">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">🌐 Relais 4G/5G & Stockage (Disque PC / Cloud)</div>
+            <label class="lbl" for="setCloudUrl">Serveur Relais 4G/5G</label>
+            <div class="row">
+              <input type="url" id="setCloudUrl" style="flex:1;" placeholder="https://synapse-cam-protect.onrender.com">
+              <button class="btn btn-sm btn-accent" id="btnTestCloud" type="button">⚡ Tester</button>
+            </div>
+            <div id="cloudTestResult" class="hint" style="margin-top:4px;"></div>
+
+            <label class="lbl" for="setDefaultRecDest">Destination Enregistrement REC</label>
+            <select id="setDefaultRecDest">
+              <option value="phone">📱 Téléphone (Zéro RAM → Movies/SynapseCAM)</option>
+              <option value="pc">💾 Disque Dur branché sur PC</option>
+              <option value="cloud">☁️ Disque PC + Cloud WebDAV</option>
+            </select>
+
+            <label class="lbl" for="setPcRecordDir">Dossier Disque Dur PC / Google Drive / OneDrive</label>
+            <input type="text" id="setPcRecordDir" placeholder="Ex: E:\SynapseCAM-Protect">
+
+            <label class="lbl" for="setWebdavUrl">Cloud WebDAV (optionnel)</label>
+            <input type="url" id="setWebdavUrl" placeholder="Optionnel">
+            <div class="grid-2">
+              <div><label class="lbl">Utilisateur Cloud</label><input type="text" id="setWebdavUser" placeholder="Optionnel"></div>
+              <div><label class="lbl">Mot de passe Cloud</label><input type="password" id="setWebdavPass" placeholder="Optionnel"></div>
+            </div>
+            <button class="btn btn-accent btn-block" id="btnApplyStorageServer" style="margin-top:10px;" type="button">💾 Enregistrer Stockage & Relais</button>
+          </div>
+
+          <div class="card">
+            <div class="card-head">🚨 Urgence 17 / 112, Montre Wear OS & TURN</div>
+            <label class="lbl" for="setAddress">Adresse complète du lieu surveillé</label>
+            <textarea id="setAddress" rows="2" placeholder="Ex: 14 Rue des Lilas, 69003 Lyon"></textarea>
+            <div class="grid-2">
+              <div><label class="lbl" for="setPolicePhone">Brigade / Commissariat local</label><input type="tel" id="setPolicePhone" placeholder="Optionnel"></div>
+              <div><label class="lbl" for="setInsuranceInfo">Assurance + N° contrat</label><input type="text" id="setInsuranceInfo" placeholder="Optionnel"></div>
+            </div>
+            <div class="divider"></div>
+            <label class="lbl">Serveur TURN 4G/5G (optionnel)</label>
+            <input type="text" id="setTurnUrl" placeholder="turn:a.relay.metered.ca:80">
+            <div class="grid-2">
+              <div><label class="lbl">User TURN</label><input type="text" id="setTurnUser" placeholder="Optionnel"></div>
+              <div><label class="lbl">Pass TURN</label><input type="password" id="setTurnPass" placeholder="Optionnel"></div>
+            </div>
+            <div class="row" style="margin-top:10px;">
+              <button class="btn btn-ok" id="btnSaveSettings" style="flex:1;" type="button">💾 Enregistrer tout</button>
+              <button class="btn btn-warn btn-sm" id="btnPairBtSos" type="button">📶 Bouton SOS BT</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <nav class="bottom-nav">
+      <button class="bnav-btn active" data-tab="cameras" type="button"><span class="bi">🖥️</span>Caméras</button>
+      <button class="bnav-btn" data-tab="party" type="button"><span class="bi">🎉</span>Soirée</button>
+      <button class="bnav-btn" data-tab="recordings" type="button"><span class="bi">🎬</span>Preuves</button>
+      <button class="bnav-btn" data-tab="settings" type="button"><span class="bi">⚙️</span>Réglages</button>
+    </nav>
+  </section>
+
+  <!-- ==================== MODALE : + AJOUTER UNE CAMÉRA ==================== -->
+  <div id="addCamModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="row-between">
+        <h3 style="margin:0;">+ Ajouter une caméra</h3>
+        <button class="btn btn-sm" id="btnCloseAddCam" type="button">✕ Fermer</button>
+      </div>
+
+      <div style="margin-top:12px;">
+        <div class="row-between" style="margin-bottom:6px;">
+          <strong style="font-size:13px; color:var(--accent);">📡 Détectées sur votre Wi-Fi (1 clic)</strong>
+          <button class="btn btn-sm" id="btnScanLanNow" type="button">🔄 Scanner</button>
+        </div>
+        <div id="lanDiscoveredList"><div class="hint">Recherche de vos caméras sur le Wi-Fi…</div></div>
+      </div>
+
+      <div class="divider"></div>
+      <div>
+        <strong style="font-size:13px; color:var(--ok);">🔑 À distance (4G/5G) — Code à 6 chiffres ou Appareil photo</strong>
+        <p class="hint" style="margin:4px 0 8px;">Tapez les 6 chiffres affichés sur la Box / PC, ou <strong>scannez le QR Code avec l'appareil photo normal de votre téléphone</strong> :</p>
+        <input type="text" id="inputPairCode" class="code-input-big" maxlength="7" placeholder="382 470" inputmode="numeric">
+        <div id="pairStatusMsg" class="hint" style="margin-top:8px; min-height:20px; font-weight:700;"></div>
+        <button class="btn btn-ok btn-block btn-lg" id="btnPairByCode" style="margin-top:8px;" type="button">✅ Relier cette caméra</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== PLEIN ÉCRAN TV / MOBILE (SON ON PAR DÉFAUT + QUALITÉ 1-TAP) ==================== -->
+  <div id="fullscreenModal" class="fullscreen-modal">
+    <div class="fs-top">
+      <div class="row">
+        <button class="btn btn-sm" id="btnCloseFs" type="button">⬅️ Retour Mur</button>
+        <strong id="fsCamTitle">Caméra</strong>
+        <span class="badge danger" id="fsRecBadge" style="display:none;">● REC 00:00</span>
+      </div>
+      <div class="row">
+        <button class="btn btn-sm" id="btnFsMap" style="display:none;" type="button">🗺️ GPS</button>
+        <button class="btn btn-sm" id="btnFsRename" type="button">✏️ Nom</button>
+        <button class="btn btn-danger btn-sm" id="btnFsEmergency" type="button">🚨 17/112</button>
+      </div>
+    </div>
+
+    <div class="fs-video-wrap">
+      <video id="fsVideo" autoplay playsinline></video>
+      <div class="hud-top">
+        <span class="hud-chip" id="fsTimestampHud">--/--/---- --:--:--</span>
+        <span class="hud-chip" id="fsStatsHud">Connexion…</span>
+      </div>
+    </div>
+
+    <div class="fs-controls">
+      <div class="row-between">
+        <div class="pill-group" id="fsQualityBar">
+          <span class="hint">Qualité :</span>
+          <button class="q-pill" data-q="360p" type="button">Eco 360p</button>
+          <button class="q-pill" data-q="480p" type="button">SD 480p</button>
+          <button class="q-pill active" data-q="720p" type="button">HD 720p</button>
+          <button class="q-pill" data-q="1080p" type="button">FHD 1080p</button>
+          <button class="q-pill" data-q="2160p" type="button">4K Max</button>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm" id="btnFsZoomOut" type="button">➖</button>
+          <span class="badge" id="fsZoomVal">x1.0</span>
+          <button class="btn btn-sm" id="btnFsZoomIn" type="button">➕</button>
+          <button class="btn btn-sm" id="btnFsRotate" type="button">↻</button>
+          <button class="btn btn-sm" id="btnFsNight" type="button">🌙 Nuit</button>
+          <button class="btn btn-sm" id="btnRemoteTorch" type="button">🔦</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <select id="fsRecDest" style="width:auto; padding:8px; font-size:12px;">
+          <option value="phone">📱 Téléphone</option>
+          <option value="pc">💾 Disque PC</option>
+          <option value="cloud">☁️ Cloud</option>
+        </select>
+        <button class="btn btn-danger" id="btnFsRecord" type="button">⏺️ Enregistrer</button>
+        <button class="btn" id="btnFsSnapshot" type="button">📸 Photo</button>
+        <button class="btn btn-ok ptt-btn" id="btnFsPtt" type="button">🎙️ Maintenir pour parler</button>
+        <button class="btn" id="btnFsTalkToggle" type="button">🗣️ Parler : OFF</button>
+        <button class="btn btn-accent" id="btnFsMute" type="button">🔊 Écoute : ON</button>
+      </div>
+
+      <div class="row" id="fsRemoteTools">
+        <button class="btn btn-sm" id="btnRemoteFlip" type="button">🔄 Optique</button>
+        <button class="btn btn-sm" id="btnRemotePrivacy" type="button">👤 Silhouette</button>
+        <button class="btn btn-sm" id="btnRemoteEco" type="button">🌙 Écran noir</button>
+        <select id="fsRemoteLullaby" style="width:auto; padding:6px 8px; font-size:12px;"></select>
+        <button class="btn btn-purple btn-sm" id="btnRemoteLullabyPlay" type="button">🎵 Berceuse</button>
+        <button class="btn btn-sm" id="btnRemoteLullabyStop" type="button">⏹️</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE URGENCE 17 / 112 ==================== -->
+  <div id="emergencyModal" class="modal-backdrop">
+    <div class="modal-box" style="border-color: var(--danger);">
+      <div class="row-between">
+        <h3 style="margin:0; color:#fda4af;">🚨 URGENCE — POLICE / GENDARMERIE / SECOURS</h3>
+        <button class="btn btn-sm" id="btnCloseEmergency" type="button">✕ Fermer</button>
+      </div>
+      <div class="address-box" id="emAddressDisplay">Aucune adresse enregistrée — renseignez-la dans Réglages.</div>
+      <div id="emGpsBox" class="card" style="display:none; border-color:var(--ok); padding:10px; margin-bottom:10px;">
+        <div class="row-between">
+          <div><strong>📍 GPS direct :</strong> <span class="mono" id="emGpsCoords"></span></div>
+          <button class="btn btn-sm btn-accent" id="btnEmOpenMap" type="button">🗺️ Carte</button>
+        </div>
+      </div>
+      <div class="hint" id="emInsuranceDisplay" style="margin-bottom:10px;"></div>
+      <div class="grid-2">
+        <button class="btn btn-danger" id="btnDial17" type="button">🚔 17 — Police / Gendarmerie</button>
+        <button class="btn btn-danger" id="btnDial112" type="button">🆘 112 — Urgences EU</button>
+        <button class="btn btn-warn" id="btnDial18" type="button">🚒 18 — Pompiers</button>
+        <button class="btn btn-accent" id="btnDialLocalPolice" type="button">📞 Brigade locale</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE PARTAGE TEMPORAIRE ==================== -->
+  <div id="shareModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="row-between">
+        <h3 style="margin:0;">🔗 Partager l'accès (Lien + QR révocable)</h3>
+        <button class="btn btn-sm" id="btnCloseShare" type="button">✕ Fermer</button>
+      </div>
+      <label class="lbl">Caméra(s)</label>
+      <select id="shareCamSelect"><option value="*">Toutes mes caméras</option></select>
+      <div class="grid-2">
+        <div>
+          <label class="lbl">Validité</label>
+          <select id="shareDuration">
+            <option value="900">15 minutes</option>
+            <option value="3600" selected>1 heure</option>
+            <option value="21600">6 heures</option>
+            <option value="86400">24 heures</option>
+          </select>
+        </div>
+        <div><label class="lbl">Nom invité</label><input type="text" id="shareLabel" value="Proche"></div>
+      </div>
+      <div class="row" style="margin:10px 0;">
+        <button class="btn btn-sm" id="btnShareAllowTalk" type="button">Autoriser à parler : NON</button>
+      </div>
+      <button class="btn btn-ok btn-block" id="btnCreateShare" type="button">✨ Générer lien + QR</button>
+
+      <div id="shareCreatedBox" style="display:none; margin-top:12px; text-align:center;">
+        <div class="qr-box" id="shareQrBox" style="margin-bottom:8px;"></div>
+        <div class="mono" id="shareUrlOut" style="background:#0c1118; padding:8px; border-radius:8px; border:1px solid var(--border-hi);"></div>
+        <div class="row" style="margin-top:8px; justify-content:center;">
+          <button class="btn btn-accent btn-sm" id="btnCopyShare" type="button">📋 Copier</button>
+          <button class="btn btn-sm" id="btnNativeShare" type="button">📤 Envoyer</button>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div id="activeSharesList"><div class="hint">Aucun lien actif.</div></div>
+    </div>
+  </div>
+
+  <div id="ecoCurtain" class="eco-curtain">
+    <div style="font-size:38px; margin-bottom:10px;">🌙</div>
+    <div>Synapse CAM Protect — Caméra active (écran éco)</div>
+    <div style="font-size:12px; margin-top:8px;">Appuyez sur OK ou touchez pour rallumer</div>
+  </div>
+
+  <div id="fallOverlay" class="fall-overlay">
+    <div style="font-size:26px; font-weight:900;">⚠️ CHUTE / ALERTE DÉTECTÉE</div>
+    <div class="fall-timer" id="fallCountdownVal">20</div>
+    <button class="btn btn-ok" id="btnCancelFall" style="font-size:20px; padding:16px 28px;" type="button">✅ TOUT VA BIEN (Annuler)</button>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="dpad.js"></script>
+  <script src="qrcode.js"></script>
+  <script src="lullabies.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
