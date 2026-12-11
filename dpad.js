@@ -20,6 +20,7 @@ window.SynapseDpad = (() => {
       document.getElementById("camOptionsModal"),
       document.getElementById("addCamModal"),
       document.getElementById("emergencyModal"),
+      document.getElementById("partyQrBigModal"),
       document.getElementById("shareModal"),
       document.getElementById("fullscreenModal"),
     ];

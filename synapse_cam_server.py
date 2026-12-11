@@ -296,17 +296,18 @@ async def remove_client(conn: ClientConn):
     if conn.role == "camera" and conn.cam_token:
         if cameras_by_token.get(conn.cam_token) is conn:
             cameras_by_token.pop(conn.cam_token, None)
-        if conn.pair_code and cameras_by_code.get(conn.pair_code) == conn.cam_token:
-            cameras_by_code.pop(conn.pair_code, None)
-        await notify_monitors_of_camera(conn.cam_token)
-        await notify_monitors_of_camera(conn.cam_token, {
-            "type": "camera-offline",
-            "cameraId": conn.client_id,
-            "camToken": conn.cam_token,
-            "cameraName": conn.name,
-            "zone": conn.zone,
-            "ts": int(time.time() * 1000),
-        })
+            if conn.pair_code and cameras_by_code.get(conn.pair_code) == conn.cam_token:
+                cameras_by_code.pop(conn.pair_code, None)
+            print(f"[CAM-] {conn.name} code={conn.pair_code} online={len(cameras_by_token)}")
+            await notify_monitors_of_camera(conn.cam_token)
+            await notify_monitors_of_camera(conn.cam_token, {
+                "type": "camera-offline",
+                "cameraId": conn.client_id,
+                "camToken": conn.cam_token,
+                "cameraName": conn.name,
+                "zone": conn.zone,
+                "ts": int(time.time() * 1000),
+            })
     elif conn.role in ("monitor", "guest"):
         for tok in list(conn.watched_tokens):
             s = monitors_by_token.get(tok)

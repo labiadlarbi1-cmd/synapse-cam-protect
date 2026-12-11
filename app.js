@@ -578,32 +578,7 @@
       const tid = setTimeout(() => { stopNativeUsbMic(); done(null); }, 3000);
 
       let inRate = 16000;
-      let ctx = null, ring = null, ringCap = 16384, wPos = 0, rPos = 0, count = 0;
-
-      const pushSamples = (int16) => {
-        if (!ring || !ctx) return;
-        const outRate = ctx.sampleRate || 48000;
-        const ratio = outRate / inRate;
-        const outLen = Math.max(1, Math.round(int16.length * ratio));
-        for (let i = 0; i < outLen; i++) {
-          const srcPos = i / ratio;
-          const idx0 = Math.floor(srcPos);
-          const idx1 = Math.min(int16.length - 1, idx0 + 1);
-          const frac = srcPos - idx0;
-          const s = ((int16[idx0] * (1 - frac) + int16[idx1] * frac) / 32768.0);
-          ring[wPos] = s;
-          wPos = (wPos + 1) % ringCap;
-          if (count < ringCap) count++;
-          else rPos = (rPos + 1) % ringCap;
-        }
-        // Limiter la latence max à ~120 ms
-        const maxLag = Math.floor(outRate * 0.12);
-        if (count > maxLag) {
-          const drop = count - Math.floor(outRate * 0.04);
-          rPos = (rPos + drop) % ringCap;
-          count -= drop;
-        }
-      };
+      let ctx = null, dest = null, nextPlayTime = 0;
 
       ws.onmessage = (ev) => {
         if (typeof ev.data === "string") {
@@ -614,34 +589,26 @@
             const AC = window.AudioContext || window.webkitAudioContext;
             ctx = new AC();
             if (ctx.state === "suspended") ctx.resume().catch(() => {});
-            ringCap = Math.max(16384, Math.floor((ctx.sampleRate || 48000) * 0.6));
-            ring = new Float32Array(ringCap);
-            const dest = ctx.createMediaStreamDestination();
-            const proc = ctx.createScriptProcessor(1024, 1, 1);
-            proc.onaudioprocess = (e) => {
-              const out = e.outputBuffer.getChannelData(0);
-              for (let i = 0; i < out.length; i++) {
-                if (count > 0) {
-                  out[i] = ring[rPos];
-                  rPos = (rPos + 1) % ringCap;
-                  count--;
-                } else {
-                  out[i] = 0;
-                }
-              }
-            };
-            // Connecter au MediaStream WebRTC + un sink 0-gain (garantit le tirage audio sur toute WebView sans Larsen TV)
-            proc.connect(dest);
-            const sink = ctx.createGain();
-            sink.gain.value = 0;
-            proc.connect(sink);
-            sink.connect(ctx.destination);
+            dest = ctx.createMediaStreamDestination();
+            nextPlayTime = 0;
             const track = dest.stream.getAudioTracks()[0] || null;
-            state.nativeMic = { ws, ctx, proc, sink, dest, track, label: meta.device || "Micro USB", isUsb: !!meta.isUsb };
+            state.nativeMic = { ws, ctx, proc: null, sink: null, dest, track, label: meta.device || "Micro USB", isUsb: !!meta.isUsb };
             done(track ? { track, label: meta.device || "Micro USB", isUsb: !!meta.isUsb } : null);
           } catch (_) { stopNativeUsbMic(); done(null); }
-        } else if (ev.data instanceof ArrayBuffer) {
-          pushSamples(new Int16Array(ev.data));
+        } else if (ev.data instanceof ArrayBuffer && ctx && dest) {
+          if (ctx.state === "suspended") ctx.resume().catch(() => {});
+          const int16 = new Int16Array(ev.data);
+          if (!int16.length) return;
+          const buf = ctx.createBuffer(1, int16.length, inRate);
+          const ch = buf.getChannelData(0);
+          for (let i = 0; i < int16.length; i++) ch[i] = int16[i] / 32768.0;
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(dest);
+          const now = ctx.currentTime;
+          if (nextPlayTime < now || nextPlayTime > now + 0.18) nextPlayTime = now + 0.03;
+          src.start(nextPlayTime);
+          nextPlayTime += buf.duration;
         }
       };
       ws.onerror = () => { if (!settled) { stopNativeUsbMic(); done(null); } };
