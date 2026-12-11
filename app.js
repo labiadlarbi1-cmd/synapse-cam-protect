@@ -84,6 +84,7 @@
     silentStream: null,
     talkingContinuous: false,
     bgAudioEnabled: false,
+    activeAudioToken: null,
     activeFsToken: null,
     fsQuality: "720p",
     fsZoom: 1.0,
@@ -339,6 +340,7 @@
       else if (cloudOk) { $("camDot").className = "dot online"; $("camStatusTxt").textContent = "Cloud 4G/5G"; }
       else if (lanOk) { $("camDot").className = "dot online"; $("camStatusTxt").textContent = "Wi-Fi Local"; }
       else { $("camDot").className = "dot warn"; $("camStatusTxt").textContent = "Connexion…"; }
+      renderCameraPairCode();
     } else if (state.role === "monitor" || state.role === "guest") {
       const online = state.liveCameras.size;
       let anyRel = false; state.relays.forEach(r => { if (r.connected) anyRel = true; });
@@ -483,12 +485,23 @@
     // QR Code ultra-court (Version 3 = gros carrés nets scannables à 3 m sur la TV !)
     const base = state.cloudUrl || state.lanHubUrl || window.location.origin;
     const url = `${base}/?c=${state.pairCode}`;
-    $("camPairQr").innerHTML = window.SynapseQR.toSvg(url, 152);
-    $("camPairQr").style.display = "inline-block";
+    const qrEl = $("camPairQr");
+    if (qrEl.dataset.lastUrl !== url) {
+      qrEl.innerHTML = window.SynapseQR.toSvg(url, 152);
+      qrEl.dataset.lastUrl = url;
+    }
+    qrEl.style.display = "inline-block";
+    qrEl.classList.toggle("stopped", !state.broadcasting);
+    if (!state.broadcasting) {
+      $("camNetworkSummary").textContent = "⛔ Caméra arrêtée — appuyez sur 🟢 MARCHE pour activer le code et le direct.";
+      return;
+    }
+    let lanOk = false, cloudOk = false;
+    state.relays.forEach(r => { if (r.connected) { if (r.isLan) lanOk = true; else cloudOk = true; } });
     const parts = [];
-    if (state.lanHubUrl) parts.push(`Wi-Fi Local (${state.lanHubUrl})`);
-    if (state.cloudUrl) parts.push(`4G/5G Cloud`);
-    $("camNetworkSummary").textContent = parts.join(" • ") || "Prêt";
+    if (state.lanHubUrl) parts.push(lanOk ? `Wi-Fi Local OK (${state.lanHubUrl})` : `Wi-Fi Local…`);
+    if (state.cloudUrl) parts.push(cloudOk ? `4G/5G Cloud OK` : `4G/5G Cloud : connexion…`);
+    $("camNetworkSummary").textContent = parts.join(" • ") || "Connexion en cours…";
   }
 
   function buildCameraMeta() {
@@ -517,6 +530,26 @@
     btn.textContent = `📷 Optique (${(state.selectedVideoIdx % state.videoDevices.length) + 1}/${state.videoDevices.length}) : ${lbl.slice(0, 28)}`;
   }
 
+  async function pickBestCameraAudioDeviceId() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return null;
+    try {
+      const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "audioinput" && d.deviceId);
+      if (!devs.length) return null;
+      // Priorité au micro USB / webcam sur Box Android TV (évite le micro vide d'une télécommande Bluetooth)
+      const score = (d) => {
+        const l = (d.label || "").toLowerCase();
+        let s = 0;
+        if (/usb|webcam|uvc|camera|logitech|c920|c270|hd\s?pro|external|wired/.test(l)) s += 50;
+        if (/mic|audio|capture/.test(l)) s += 10;
+        if (/bluetooth|bt|remote|rcu|sco|telephony|earpiece/.test(l)) s -= 40;
+        if (d.deviceId === "default" || d.deviceId === "communications") s -= 5;
+        return s;
+      };
+      devs.sort((a, b) => score(b) - score(a));
+      return score(devs[0]) > 0 ? devs[0].deviceId : null;
+    } catch (_) { return null; }
+  }
+
   async function startCameraStream() {
     stopCameraStreamOnly();
     const preset = QUALITY_PRESETS[state.camQuality] || QUALITY_PRESETS["720p"];
@@ -527,15 +560,38 @@
     } else {
       vCons.facingMode = { ideal: state.facingMode };
     }
-    // Le micro de la caméra/webcam est pris AUTOMATIQUEMENT (aucun choix manuel !)
-    const aCons = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    // Micro de la caméra/webcam pris AUTOMATIQUEMENT (echoCancellation:false -> utilise AudioSource.MIC USB sur Box TV !)
+    const usbAudioId = await pickBestCameraAudioDeviceId();
+    const aCons = { echoCancellation: false, noiseSuppression: false, autoGainControl: true };
+    if (usbAudioId) aCons.deviceId = { ideal: usbAudioId };
 
-    let stream;
+    let stream = null;
     try { stream = await navigator.mediaDevices.getUserMedia({ video: vCons, audio: aCons }); }
     catch (_) {
-      try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); }
-      catch (_2) { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); }
+      try { stream = await navigator.mediaDevices.getUserMedia({ video: vCons, audio: true }); }
+      catch (_2) {
+        try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); }
+        catch (_3) {
+          // Fallback spécial Box Android TV : ouvrir vidéo UVC et audio UAC séparément puis fusionner !
+          let vStream = null;
+          try { vStream = await navigator.mediaDevices.getUserMedia({ video: vCons, audio: false }); }
+          catch (_4) { vStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); }
+          stream = vStream;
+          try {
+            const aStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: aCons }).catch(() => navigator.mediaDevices.getUserMedia({ video: false, audio: true }));
+            aStream.getAudioTracks().forEach(t => stream.addTrack(t));
+          } catch (_5) {}
+        }
+      }
     }
+    // Si le flux n'a toujours pas d'audio, tenter une capture audio séparée (cas fréquent des webcams USB sur Android TV)
+    if (stream && !stream.getAudioTracks().length) {
+      try {
+        const aStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: aCons }).catch(() => navigator.mediaDevices.getUserMedia({ video: false, audio: true }));
+        aStream.getAudioTracks().forEach(t => stream.addTrack(t));
+      } catch (_) {}
+    }
+
     state.localRawStream = stream;
     const preview = $("camPreview");
     preview.srcObject = stream;
@@ -546,6 +602,17 @@
     if (vt && vt.getSettings) {
       const s = vt.getSettings();
       $("camResBadge").textContent = `${s.width || preset.width}×${s.height || preset.height}`;
+    }
+    const at = stream.getAudioTracks()[0];
+    if ($("camMicBadge")) {
+      if (at) {
+        at.enabled = true;
+        $("camMicBadge").className = "badge ok";
+        $("camMicBadge").textContent = "🎙️ Micro OK";
+      } else {
+        $("camMicBadge").className = "badge danger";
+        $("camMicBadge").textContent = "🔇 Pas de micro";
+      }
     }
     setupCameraAudioMeter(stream);
     refreshCameraAnalyzerLoop();
@@ -649,6 +716,7 @@
     btn.textContent = "🟢 MARCHE — Démarrer la caméra";
     btn.classList.remove("btn-danger"); btn.classList.add("btn-ok");
     $("camViewersBadge").textContent = "0 spectateur";
+    if ($("camMicBadge")) { $("camMicBadge").className = "badge"; $("camMicBadge").textContent = "🎙️ Micro"; }
     updateHonestStatusIndicators();
   }
 
@@ -678,7 +746,9 @@
 
     pc.ontrack = (ev) => {
       if (ev.track.kind === "audio") {
-        audioEl.srcObject = ev.streams[0] || new MediaStream([ev.track]);
+        audioEl.srcObject = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
+        audioEl.muted = false;
+        audioEl.volume = 1.0;
         audioEl.play().catch(() => {});
       }
     };
@@ -750,16 +820,23 @@
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!state.audioCtx) state.audioCtx = new AC();
+      if (state.audioCtx.state === "suspended") state.audioCtx.resume().catch(() => {});
       const src = state.audioCtx.createMediaStreamSource(new MediaStream([at]));
       const analyser = state.audioCtx.createAnalyser(); analyser.fftSize = 256;
       src.connect(analyser); state.analyser = analyser;
       const data = new Uint8Array(analyser.fftSize);
       state.vuTimer = setInterval(() => {
         if (!state.analyser) return;
+        if (state.audioCtx && state.audioCtx.state === "suspended") state.audioCtx.resume().catch(() => {});
         state.analyser.getByteTimeDomainData(data);
         let sum = 0; for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
-        const pct = Math.min(100, Math.round(Math.sqrt(sum / data.length) * 280));
+        const pct = Math.min(100, Math.round(Math.sqrt(sum / data.length) * 340));
         state.audioLevel = pct;
+        const mb = $("camMicBadge");
+        if (mb && state.broadcasting) {
+          mb.className = "badge ok";
+          mb.textContent = pct > 2 ? `🎙️ Micro ${pct}%` : "🎙️ Micro OK";
+        }
         if (!state.broadcasting) return;
         if (state.cameraMode === "baby" && state.cryEnabled && pct >= 38) {
           if (++state.cryHoldCount >= 6) {
@@ -945,14 +1022,13 @@
     const entry = { pc, stream: remoteStream, audioSender: null, relayKey, camClientId, lastBytes: 0, lastTs: 0 };
     state.monitorPeers.set(tok, entry);
 
-    if (state.allowTalk) {
-      const { track, stream } = ensureSilentAudioTrack();
-      if (track) entry.audioSender = pc.addTrack(track, stream);
-    }
     pc.ontrack = (ev) => {
       remoteStream.addTrack(ev.track);
       attachStreamToTile(tok, remoteStream);
       if (state.activeFsToken === tok) { $("fsVideo").srcObject = remoteStream; $("fsVideo").play().catch(() => {}); }
+      if (ev.track.kind === "audio" && state.activeAudioToken === tok) {
+        attachExclusiveAudioStream(tok);
+      }
     };
     pc.onicecandidate = (ev) => { if (ev.candidate) sendToRelay(relayKey, { type: "ice-candidate", to: camClientId, camToken: tok, candidate: ev.candidate }); };
     pc.oniceconnectionstatechange = () => {
@@ -964,6 +1040,14 @@
       }
     };
     await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+    // Transceiver audio propre sans oscillateur silencieux -> reste sur le vrai haut-parleur Android !
+    if (pc.getTransceivers) {
+      const audioTrans = pc.getTransceivers().find(t => (t.receiver?.track?.kind === "audio") || (t.sender?.track?.kind === "audio"));
+      if (audioTrans) {
+        try { audioTrans.direction = state.allowTalk ? "sendrecv" : "recvonly"; } catch (_) {}
+        if (state.allowTalk) entry.audioSender = audioTrans.sender;
+      }
+    }
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     sendToRelay(relayKey, { type: "webrtc-answer", to: camClientId, camToken: tok, sdp: pc.localDescription });
@@ -984,8 +1068,75 @@
     const e = state.monitorPeers.get(tok); if (!e) return;
     try { if (e.pc) e.pc.close(); } catch (_) {}
     state.monitorPeers.delete(tok);
+    if (state.activeAudioToken === tok) setExclusiveAudioCamera(null);
   }
-  function closeAllMonitorPeers() { for (const k of Array.from(state.monitorPeers.keys())) closeMonitorPeer(k); }
+  function closeAllMonitorPeers() { for (const k of Array.from(state.monitorPeers.keys())) closeMonitorPeer(k); setExclusiveAudioCamera(null); }
+
+  // ==================== ÉCOUTE EXCLUSIVE FAÇON POSTE DE CONTRÔLE (1 CAMÉRA À LA FOIS) ====================
+  function attachExclusiveAudioStream(tok) {
+    const el = $("monitorActiveAudio");
+    if (!el) return false;
+    if (!tok) {
+      try { el.pause(); } catch (_) {}
+      el.srcObject = null;
+      return true;
+    }
+    const peer = state.monitorPeers.get(tok);
+    const tracks = peer && peer.stream ? peer.stream.getAudioTracks() : [];
+    if (!tracks.length) {
+      el.srcObject = null;
+      return false;
+    }
+    tracks.forEach(t => { t.enabled = true; });
+    el.srcObject = new MediaStream(tracks);
+    el.muted = false;
+    el.volume = 1.0;
+    el.play().catch(() => {});
+    return true;
+  }
+
+  function updateAudioUiBadges() {
+    document.querySelectorAll(".cam-tile[data-cam-token]").forEach(tile => {
+      const t = tile.dataset.camToken;
+      const on = state.activeAudioToken === t;
+      tile.classList.toggle("audio-active", on);
+      const btn = tile.querySelector("[data-snd]");
+      if (btn) {
+        btn.textContent = on ? "🔊 Son" : "🔇";
+        btn.classList.toggle("btn-ok", on);
+        btn.title = on ? "Couper le son de cette caméra" : "Écouter cette caméra (coupe les autres)";
+      }
+      const hud = tile.querySelector("[data-hud-snd]");
+      if (hud) hud.style.display = on ? "inline-flex" : "none";
+    });
+    if (state.activeFsToken && $("btnFsMute")) {
+      const on = state.activeAudioToken === state.activeFsToken;
+      $("btnFsMute").textContent = on ? "🔊 Écoute : ON" : "🔇 Écoute : OFF";
+      $("btnFsMute").classList.toggle("btn-ok", on);
+    }
+  }
+
+  function setExclusiveAudioCamera(tok, silentNoTrack = false) {
+    state.activeAudioToken = tok || null;
+    const ok = attachExclusiveAudioStream(state.activeAudioToken);
+    updateAudioUiBadges();
+    if (tok && !ok && !silentNoTrack) {
+      toast("⚠️ Aucun signal micro reçu de cette caméra (vérifiez la webcam USB sur la Box).");
+    } else if (tok && ok && !silentNoTrack) {
+      const c = state.liveCameras.get(tok);
+      toast(`🔊 Écoute active : ${c ? c.name : "Caméra"}`);
+    }
+  }
+
+  function toggleExclusiveAudioCamera(tok) {
+    if (!tok) return;
+    if (state.activeAudioToken === tok) {
+      setExclusiveAudioCamera(null);
+      toast("🔇 Son coupé");
+    } else {
+      setExclusiveAudioCamera(tok);
+    }
+  }
 
   function handleCameraTelemetry(msg) {
     const c = state.liveCameras.get(msg.camToken); if (!c) return;
@@ -1014,14 +1165,19 @@
       const m = cam.meta || {}, bat = m.battery != null ? `${m.charging ? "⚡" : "🔋"} ${m.battery}%` : "";
       const hasGps = m.gpsEnabled && m.lat != null;
       const rInfo = state.relays.get(cam.relayKey);
+      const isAudioOn = state.activeAudioToken === cam.camToken;
       const tile = document.createElement("div");
-      tile.className = "cam-tile"; tile.tabIndex = 0;
+      tile.className = "cam-tile" + (isAudioOn ? " audio-active" : ""); tile.tabIndex = 0;
+      tile.dataset.camToken = cam.camToken;
       tile.innerHTML = `
         <div class="cam-tile-video">
           <video id="vid-${cam.camToken}" autoplay playsinline muted></video>
           <div class="hud-top">
             <span class="hud-chip">${escapeHtml(cam.name)}</span>
-            <span class="hud-chip">${(rInfo && rInfo.isLan) ? "Wi-Fi Direct" : "4G/5G"}</span>
+            <div class="row" style="gap:4px;">
+              <span class="hud-chip" data-hud-snd="1" style="display:${isAudioOn ? "inline-flex" : "none"}; background:#134e3a; color:#ecfdf5;">🔊 ÉCOUTE</span>
+              <span class="hud-chip">${(rInfo && rInfo.isLan) ? "Wi-Fi Direct" : "4G/5G"}</span>
+            </div>
           </div>
           <div class="hud-bot">
             <span class="hud-chip" style="color:var(--ok);">● DIRECT</span>
@@ -1033,12 +1189,18 @@
           <div class="row-between">
             <span class="badge">${escapeHtml(cam.zone)}</span>
             <div class="row">
+              <button class="btn btn-sm ${isAudioOn ? "btn-ok" : ""}" data-snd="1" id="snd-${cam.camToken}" type="button" title="Écouter cette caméra (coupe les autres)">${isAudioOn ? "🔊 Son" : "🔇"}</button>
               <button class="btn btn-sm" id="gps-${cam.camToken}" style="display:${hasGps ? "inline-flex" : "none"};" type="button">🗺️</button>
               <button class="btn btn-accent btn-sm" data-fs="1" type="button">⛶ Agrandir</button>
             </div>
           </div>
         </div>`;
-      tile.onclick = (e) => { if (e.target.closest("button") && e.target.closest("button").id === "gps-" + cam.camToken) return; openFullscreen(cam.camToken); };
+      tile.onclick = (e) => {
+        const b = e.target.closest("button");
+        if (b && (b.id === "gps-" + cam.camToken || b.dataset.snd === "1")) return;
+        openFullscreen(cam.camToken);
+      };
+      tile.querySelector("[data-snd]").onclick = (e) => { e.stopPropagation(); toggleExclusiveAudioCamera(cam.camToken); };
       tile.querySelector("#gps-" + cam.camToken).onclick = (e) => { e.stopPropagation(); const c = state.liveCameras.get(cam.camToken); if (c?.meta?.lat != null) openExternalMap(c.meta.lat, c.meta.lng, c.name); };
       grid.appendChild(tile);
       const p = state.monitorPeers.get(cam.camToken);
@@ -1075,9 +1237,9 @@
     $("fsRecDest").value = state.settings.defaultRecDest || "phone";
     $("btnFsMap").style.display = (cam.meta && cam.meta.gpsEnabled && cam.meta.lat != null) ? "inline-flex" : "none";
     const fsv = $("fsVideo");
-    fsv.muted = false; // Son ON automatiquement en surveillance !
-    $("btnFsMute").textContent = "🔊 Écoute : ON";
+    fsv.muted = true; // Le son passe par #monitorActiveAudio (écoute exclusive propre sur haut-parleur)
     if (peer && peer.stream) { fsv.srcObject = peer.stream; fsv.play().catch(() => {}); }
+    setExclusiveAudioCamera(tok, true); // Active automatiquement l'écoute de cette caméra (et coupe toute autre)
     $("btnFsPtt").disabled = !state.allowTalk; $("btnFsTalkToggle").disabled = !state.allowTalk;
     $("fsRemoteTools").style.display = state.role === "guest" ? "none" : "flex";
     $("fullscreenModal").classList.add("open");
@@ -1132,8 +1294,7 @@
         await peer.audioSender.replaceTrack(mic); $("btnFsPtt").classList.add("talking");
       } catch (_) { toast("❌ Micro refusé."); }
     } else {
-      const { track } = ensureSilentAudioTrack();
-      if (track) await peer.audioSender.replaceTrack(track).catch(() => {});
+      await peer.audioSender.replaceTrack(null).catch(() => {});
       $("btnFsPtt").classList.remove("talking");
     }
   }
@@ -1636,7 +1797,7 @@
     $("btnCloseFs").onclick = closeFullscreen;
     $("btnFsRecord").onclick = () => state.rec.active ? stopStreamingRecording() : startStreamingRecording();
     $("btnFsSnapshot").onclick = takeTimestampedSnapshot;
-    $("btnFsMute").onclick = () => { const v = $("fsVideo"); v.muted = !v.muted; $("btnFsMute").textContent = v.muted ? "🔇 Écoute : OFF" : "🔊 Écoute : ON"; };
+    $("btnFsMute").onclick = () => toggleExclusiveAudioCamera(state.activeFsToken);
     $("btnFsMap").onclick = () => { const c = state.liveCameras.get(state.activeFsToken); if (c?.meta?.lat != null) openExternalMap(c.meta.lat, c.meta.lng, c.name); };
     $("btnFsZoomIn").onclick = () => { state.fsZoom = Math.min(6, state.fsZoom + 0.5); applyFsTransform(); };
     $("btnFsZoomOut").onclick = () => { state.fsZoom = Math.max(1, state.fsZoom - 0.5); applyFsTransform(); };

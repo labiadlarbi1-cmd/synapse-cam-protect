@@ -89,11 +89,11 @@ body.tv-wall-mode .mosaic-grid {
 body.tv-wall-mode .cam-tile-foot {
   padding: 6px 10px;
 }
-.tv-wall-exit {
+.btn.tv-wall-exit {
   display: none; position: fixed; top: 10px; right: 10px; z-index: 60;
-  opacity: 0.85;
+  opacity: 0.9;
 }
-body.tv-wall-mode .tv-wall-exit { display: inline-flex; }
+body.tv-wall-mode .btn.tv-wall-exit { display: inline-flex; }
 
 /* Écran 0 : Choix de rôle sobre & direct */
 .role-center {
@@ -205,7 +205,8 @@ input[type="text"], input[type="password"], input[type="url"], input[type="tel"]
   font-size: 26px !important; font-weight: 800; letter-spacing: 6px; text-align: center;
   color: var(--ok) !important; padding: 12px !important;
 }
-.qr-box { display: inline-block; background: #fff; padding: 6px; border-radius: 9px; }
+.qr-box { display: inline-block; background: #fff; padding: 6px; border-radius: 9px; transition: opacity 0.2s ease, filter 0.2s ease; }
+.qr-box.stopped { opacity: 0.2; filter: blur(2.5px); }
 
 /* Zone Vidéo */
 .video-stage {
@@ -244,6 +245,7 @@ input[type="text"], input[type="password"], input[type="url"], input[type="tel"]
 
 .cam-tile { background: var(--panel); border: 1.5px solid var(--border); border-radius: 12px; overflow: hidden; cursor: pointer; }
 .cam-tile:hover { border-color: var(--accent); }
+.cam-tile.audio-active { border-color: var(--ok); box-shadow: 0 0 0 1px rgba(52,211,153,0.4); }
 .cam-tile.offline { opacity: 0.72; border-style: dashed; border-color: rgba(244,63,94,0.45); }
 .cam-tile-video { position: relative; aspect-ratio: 16 / 9; background: #05070a; overflow: hidden; }
 .cam-tile-video video { width: 100%; height: 100%; object-fit: cover; display: block; }

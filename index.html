@@ -57,6 +57,7 @@
             <span id="camTitleHead">Cam 1 / Salon</span>
             <div class="row">
               <span class="badge ok" id="camResBadge">--</span>
+              <span class="badge" id="camMicBadge">🎙️ Micro</span>
               <span class="badge" id="camViewersBadge">0 spectateur</span>
               <span class="badge warn" id="camBatBadge">🔋 --%</span>
             </div>
@@ -234,6 +235,7 @@
 
   <!-- ==================== ÉCRAN B : COCKPIT SURVEILLANCE (TV / PC / SMARTPHONE) ==================== -->
   <section id="screen-monitor" class="screen">
+    <audio id="monitorActiveAudio" autoplay playsinline style="display:none;"></audio>
     <button class="btn btn-sm tv-wall-exit" id="btnExitTvWall" type="button">⬅️ Quitter Mur TV</button>
 
     <header class="topbar">

@@ -353,6 +353,7 @@ async def handle_ws_message(conn: ClientConn, msg: dict):
 
         cameras_by_token[tok] = conn
         cameras_by_code[conn.pair_code] = tok
+        print(f"[CAM+] {conn.name} code={conn.pair_code} online={len(cameras_by_token)}")
 
         await conn.send_json({
             "type": "camera-ready",
@@ -395,6 +396,7 @@ async def handle_ws_message(conn: ClientConn, msg: dict):
         tok = direct_tok if direct_tok in cameras_by_token else cameras_by_code.get(raw_code)
         cam = cameras_by_token.get(tok) if tok else None
         if not cam or cam.closed:
+            print(f"[PAIR-MISS] code={raw_code} online={len(cameras_by_token)}")
             await conn.send_json({
                 "type": "pair-error",
                 "error": "Code introuvable ou caméra hors ligne. Vérifiez que la caméra affiche bien ce code.",
@@ -402,6 +404,7 @@ async def handle_ws_message(conn: ClientConn, msg: dict):
             return
         conn.watched_tokens.add(cam.cam_token)
         monitors_by_token.setdefault(cam.cam_token, set()).add(conn.client_id)
+        print(f"[PAIR-OK] code={raw_code} -> {cam.name}")
         await conn.send_json({
             "type": "pair-ok",
             "camera": cam.public_camera_info(),
@@ -819,7 +822,7 @@ async def handle_http_or_ws(reader: asyncio.StreamReader, writer: asyncio.Stream
             payload = json.dumps({
                 "ok": True,
                 "service": "synapse-cam-protect",
-                "version": "3.0.0",
+                "version": "3.4.0",
                 "camerasOnline": len(cameras_by_token),
                 "activeParties": len(party_rooms),
                 "recordDir": storage_cfg["recordDir"],
@@ -1077,7 +1080,8 @@ async def run_server(host: str, port: int, cert: str = None, key: str = None):
         scheme = "https"
 
     asyncio.create_task(party_watchdog_loop())
-    asyncio.create_task(udp_lan_beacon_loop(port))
+    if not os.environ.get("RENDER"):
+        asyncio.create_task(udp_lan_beacon_loop(port))
     server = await asyncio.start_server(lambda r, w: handle_http_or_ws(r, w, port, scheme), host, port, ssl=ssl_ctx)
     ips = get_local_ips()
     print("=" * 72)
