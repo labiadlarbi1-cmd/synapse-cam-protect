@@ -35,112 +35,106 @@
     </div>
   </section>
 
-  <!-- ==================== ÉCRAN A : MODE CAMÉRA (1 SEUL ÉCRAN TV SANS SCROLL, ZÉRO CHOIX MICRO) ==================== -->
+  <!-- ==================== ÉCRAN A : MODE CAMÉRA (100 % CENTRALISÉ, QR EN HAUT À DROITE, ZÉRO COUPURE TV) ==================== -->
   <section id="screen-camera" class="screen">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-shield">📷</div>
-        <div class="brand-name">SYNAPSE <span>CAM</span> <em>DIFFUSEUR</em></div>
+    <header class="topbar cam-topbar">
+      <div class="row" style="gap:8px;">
+        <div class="brand">
+          <div class="brand-shield">📷</div>
+          <div class="brand-name">SYNAPSE <span>CAM</span></div>
+        </div>
+        <button class="btn btn-ok btn-sm" id="btnAppPower" type="button" title="Marche/Arrêt complet de l'application et de l'arrière-plan">⏻ Appli : MARCHE</button>
       </div>
-      <div class="row">
+
+      <div class="row" style="gap:6px;">
         <div class="status-chip"><span class="dot" id="camDot"></span><span id="camStatusTxt">Arrêtée</span></div>
         <button class="btn btn-sm" id="btnOpenCamOptions" type="button">⚙️ Options</button>
-        <button class="btn btn-ghost btn-sm" id="btnCamSwitchRole" type="button">⇄ Changer de rôle</button>
+        <button class="btn btn-ghost btn-sm" id="btnCamSwitchRole" type="button">⇄ Rôle</button>
+      </div>
+
+      <div class="top-pair-box" id="camTopPairBox">
+        <div class="top-pair-meta">
+          <div class="top-code" id="camPairCodeDisplay">--- ---</div>
+          <div class="top-net" id="camNetworkSummary">En attente</div>
+        </div>
+        <div class="qr-box qr-mini" id="camPairQr" style="display:none;"></div>
       </div>
     </header>
 
-    <div class="wrap">
-      <div class="cam-cockpit-grid">
-        <!-- Colonne Gauche : Vidéo + Gros Bouton MARCHE/ARRÊT + Qualité 1-Tap -->
-        <div class="card" style="margin-bottom:0;">
-          <div class="card-head">
-            <span id="camTitleHead">Cam 1 / Salon</span>
-            <div class="row">
-              <span class="badge ok" id="camResBadge">--</span>
-              <span class="badge" id="camMicBadge">🎙️ Micro</span>
-              <span class="badge" id="camViewersBadge">0 spectateur</span>
-              <span class="badge warn" id="camBatBadge">🔋 --%</span>
-            </div>
-          </div>
-
-          <div class="video-stage">
-            <video id="camPreview" autoplay playsinline muted></video>
-            <canvas id="camPrivacyCanvas" style="display:none;"></canvas>
-            <div class="hud-top">
-              <span class="hud-chip" id="camHudMode">🛡️ Sécurité</span>
-              <span class="hud-chip" id="camHudTime">--:--:--</span>
-            </div>
-            <div class="hud-bot">
-              <span class="hud-chip" id="camHudGps" style="display:none; color:var(--ok);">📍 GPS ACTIF</span>
-              <span class="hud-chip" id="camHudTalk" style="display:none; background:#134e3a; color:#ecfdf5;">🔊 Voix entrante</span>
-            </div>
-          </div>
-
-          <div style="margin-top:12px;">
-            <button class="btn btn-ok power-btn" id="btnToggleBroadcast" type="button">🟢 MARCHE — Démarrer la caméra</button>
-          </div>
-
-          <div class="row" style="margin-top:10px;">
-            <span class="hint">Qualité :</span>
-            <div class="pill-group" id="camQualityBar">
-              <button class="q-pill" data-q="360p" type="button">Eco 360p</button>
-              <button class="q-pill" data-q="480p" type="button">SD 480p</button>
-              <button class="q-pill active" data-q="720p" type="button">HD 720p</button>
-              <button class="q-pill" data-q="1080p" type="button">FHD 1080p</button>
-              <button class="q-pill" data-q="2160p" type="button">4K Max</button>
-            </div>
-          </div>
-          <div id="incomingAudioContainer" style="display:none;"></div>
-        </div>
-
-        <!-- Colonne Droite : Code 6 chiffres + QR + 4 Cartes Modes Visuelles + Actions -->
-        <div class="card" style="margin-bottom:0; display:flex; flex-direction:column; justify-content:space-between;">
-          <div>
-            <div class="pair-code-box">
-              <div style="flex:1; min-width:140px;">
-                <div class="hint" style="font-weight:700; color:var(--text);">CODE DE JUMELAGE (1 SEULE FOIS)</div>
-                <div class="big-code" id="camPairCodeDisplay">--- ---</div>
-                <div class="hint" id="camNetworkSummary">Appuyez sur MARCHE pour activer le code et le direct.</div>
-              </div>
-              <div class="qr-box" id="camPairQr" style="display:none;"></div>
-            </div>
-
-            <div class="hint" style="font-weight:700; color:var(--text); margin-bottom:6px;">MODE DE SURVEILLANCE</div>
-            <div class="mode-cards-grid" id="camVisualModeGrid">
-              <button class="mode-card active" data-vmode="security" type="button">
-                <span class="mc-ico">🛡️</span>
-                <span><strong>Sécurité</strong><small>Mouvement & bruit</small></span>
-              </button>
-              <button class="mode-card" data-vmode="baby" type="button">
-                <span class="mc-ico">👶</span>
-                <span><strong>Bébé</strong><small>Pleurs & berceuses</small></span>
-              </button>
-              <button class="mode-card" data-vmode="senior" type="button">
-                <span class="mc-ico">🧓</span>
-                <span><strong>Anciens</strong><small>Chute & SOS</small></span>
-              </button>
-              <button class="mode-card" data-vmode="teen" type="button">
-                <span class="mc-ico">🎒</span>
-                <span><strong>Ado</strong><small>Balise GPS</small></span>
-              </button>
-            </div>
-
-            <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">
-              <button class="btn btn-accent btn-block" id="btnOpenActiveModeSettings" type="button">⚙️ Réglages du mode Sécurité</button>
-              <div class="grid-2">
-                <button class="btn btn-sm" id="btnScanUsb" type="button">🔌 Webcam USB</button>
-                <button class="btn btn-sm" id="btnToggleNativeMic" type="button">🎙️ Micro USB : Auto</button>
-              </div>
-              <div class="grid-2">
-                <button class="btn btn-sm" id="btnCycleVideoDevice" type="button">📷 Optique auto</button>
-                <button class="btn btn-sm" id="btnEcoScreen" type="button">🌙 Écran noir</button>
-              </div>
-              <button class="btn btn-sm btn-ghost" id="btnCamTorch" type="button" style="display:none;">🔦 Torche</button>
-            </div>
-            <div id="usbScanResult" class="hint" style="margin-top:6px;"></div>
+    <div class="cam-center-stage">
+      <!-- Bloc Vidéo centré + Bouton Caméra MARCHE/ARRÊT + Qualité -->
+      <div class="card cam-main-card">
+        <div class="card-head" style="margin-bottom:6px;">
+          <span id="camTitleHead">Cam 1 / Salon</span>
+          <div class="row" style="gap:6px;">
+            <span class="badge ok" id="camResBadge">--</span>
+            <span class="badge" id="camMicBadge">🎙️ Micro</span>
+            <span class="badge" id="camViewersBadge">0 spectateur</span>
+            <span class="badge warn" id="camBatBadge">🔋 --%</span>
           </div>
         </div>
+
+        <div class="video-stage cam-stage-center">
+          <video id="camPreview" autoplay playsinline muted></video>
+          <canvas id="camPrivacyCanvas" style="display:none;"></canvas>
+          <div class="cam-paused-banner" id="camPausedBanner" style="display:none;">
+            <div style="font-size:28px;">⏸️</div>
+            <strong>Caméra en veille</strong>
+            <div class="hint" id="camPausedHint">L'application reste active en arrière-plan.</div>
+          </div>
+          <div class="hud-top">
+            <span class="hud-chip" id="camHudMode">🛡️ Sécurité</span>
+            <span class="hud-chip" id="camHudTime">--:--:--</span>
+          </div>
+          <div class="hud-bot">
+            <span class="hud-chip" id="camHudGps" style="display:none; color:var(--ok);">📍 GPS ACTIF</span>
+            <span class="hud-chip" id="camHudTalk" style="display:none; background:#134e3a; color:#ecfdf5;">🔊 Voix entrante</span>
+          </div>
+        </div>
+
+        <div class="cam-power-quality-row">
+          <button class="btn btn-ok btn-sm cam-img-power-btn" id="btnToggleBroadcast" type="button">🟢 Caméra : MARCHE</button>
+          <div class="pill-group" id="camQualityBar">
+            <button class="q-pill" data-q="360p" type="button">360p</button>
+            <button class="q-pill" data-q="480p" type="button">480p</button>
+            <button class="q-pill active" data-q="720p" type="button">HD 720p</button>
+            <button class="q-pill" data-q="1080p" type="button">FHD 1080p</button>
+            <button class="q-pill" data-q="2160p" type="button">4K Max</button>
+          </div>
+        </div>
+        <div id="incomingAudioContainer" style="display:none;"></div>
       </div>
+
+      <!-- Ligne 1 centrée : 4 Cartes Visuelles de Modes côte à côte sur 1 seule ligne -->
+      <div class="mode-cards-row" id="camVisualModeGrid">
+        <button class="mode-card active" data-vmode="security" type="button">
+          <span class="mc-ico">🛡️</span>
+          <span><strong>Sécurité</strong><small>Mouvement & bruit</small></span>
+        </button>
+        <button class="mode-card" data-vmode="baby" type="button">
+          <span class="mc-ico">👶</span>
+          <span><strong>Bébé</strong><small>Pleurs & berceuses</small></span>
+        </button>
+        <button class="mode-card" data-vmode="senior" type="button">
+          <span class="mc-ico">🧓</span>
+          <span><strong>Anciens</strong><small>Chute & SOS</small></span>
+        </button>
+        <button class="mode-card" data-vmode="teen" type="button">
+          <span class="mc-ico">🎒</span>
+          <span><strong>Ado</strong><small>Balise GPS</small></span>
+        </button>
+      </div>
+
+      <!-- Ligne 2 centrée : Tous les boutons d'action sur 1 seule ligne propre -->
+      <div class="cam-actions-row">
+        <button class="btn btn-accent btn-sm" id="btnOpenActiveModeSettings" type="button">⚙️ Réglages Sécurité</button>
+        <button class="btn btn-sm" id="btnScanUsb" type="button">🔌 Webcam USB</button>
+        <button class="btn btn-sm" id="btnToggleNativeMic" type="button">🎙️ Micro USB : Auto</button>
+        <button class="btn btn-sm" id="btnCycleVideoDevice" type="button">📷 Optique auto</button>
+        <button class="btn btn-sm" id="btnEcoScreen" type="button">🌙 Écran noir</button>
+        <button class="btn btn-sm btn-ghost" id="btnCamTorch" type="button" style="display:none;">🔦 Torche</button>
+      </div>
+      <div id="usbScanResult" class="hint" style="text-align:center; min-height:0;"></div>
     </div>
   </section>
 

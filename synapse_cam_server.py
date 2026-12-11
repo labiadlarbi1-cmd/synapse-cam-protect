@@ -823,7 +823,7 @@ async def handle_http_or_ws(reader: asyncio.StreamReader, writer: asyncio.Stream
             payload = json.dumps({
                 "ok": True,
                 "service": "synapse-cam-protect",
-                "version": "3.6.0",
+                "version": "3.7.0",
                 "camerasOnline": len(cameras_by_token),
                 "activeParties": len(party_rooms),
                 "recordDir": storage_cfg["recordDir"],

@@ -39,6 +39,7 @@
     videoDevices: [],
     selectedVideoIdx: 0,
     lanHubUrl: "",
+    appPowerOn: false,
     broadcasting: false,
     localRawStream: null,
     localProcessedStream: null,
@@ -272,7 +273,7 @@
 
   function switchRoleToPicker() {
     setTvWallMode(false);
-    if (state.broadcasting) stopBroadcast();
+    if (state.appPowerOn || state.broadcasting) setAppPower(false);
     closeAllMonitorPeers();
     closeAllRelays();
     stopLanDiscovery();
@@ -339,10 +340,10 @@
     if (state.role === "camera") {
       let lanOk = false, cloudOk = false;
       state.relays.forEach(r => { if (r.connected) { if (r.isLan) lanOk = true; else cloudOk = true; } });
-      if (!state.broadcasting) { $("camDot").className = "dot"; $("camStatusTxt").textContent = "Arrêtée"; }
-      else if (lanOk && cloudOk) { $("camDot").className = "dot online"; $("camStatusTxt").textContent = "Wi-Fi + 4G/5G"; }
-      else if (cloudOk) { $("camDot").className = "dot online"; $("camStatusTxt").textContent = "Cloud 4G/5G"; }
-      else if (lanOk) { $("camDot").className = "dot online"; $("camStatusTxt").textContent = "Wi-Fi Local"; }
+      if (!state.appPowerOn) { $("camDot").className = "dot"; $("camStatusTxt").textContent = "Appli arrêtée"; }
+      else if (lanOk && cloudOk) { $("camDot").className = "dot online"; $("camStatusTxt").textContent = state.broadcasting ? "Wi-Fi + 4G/5G" : "Veille (Wi-Fi+4G)"; }
+      else if (cloudOk) { $("camDot").className = "dot online"; $("camStatusTxt").textContent = state.broadcasting ? "Cloud 4G/5G" : "Veille (4G/5G)"; }
+      else if (lanOk) { $("camDot").className = "dot online"; $("camStatusTxt").textContent = state.broadcasting ? "Wi-Fi Local" : "Veille (Wi-Fi)"; }
       else { $("camDot").className = "dot warn"; $("camStatusTxt").textContent = "Connexion…"; }
       renderCameraPairCode();
     } else if (state.role === "monitor" || state.role === "guest") {
@@ -473,46 +474,60 @@
     toast(`✅ ${info.name} connectée !`);
   }
 
-  // ==================== POSTE CAMÉRA (MICRO AUTOMATIQUE, BOUTON CLAIR MARCHE / ARRÊT) ====================
+  // ==================== POSTE CAMÉRA (DOUBLE MARCHE/ARRÊT : APPLI + CAMÉRA, MICRO USB AUTO) ====================
   function enterCameraRole() {
     state.role = "camera";
     saveConfig();
     showScreen("camera");
     enumerateVideoDevices();
     initBatteryMonitor();
-    if (!state.broadcasting) toggleBroadcast();
+    // Si Android détecte un micro USB (webcam sur Box TV), activer le pilote USB Natif anti-crash automatiquement !
+    if (isAndroid && typeof window.SynapseAndroid.getNativeAudioInfo === "function") {
+      try {
+        const na = JSON.parse(window.SynapseAndroid.getNativeAudioInfo());
+        if (na && na.ok && na.hasUsbMic) {
+          state.nativeUsbMicMode = true;
+          if ($("btnToggleNativeMic")) {
+            $("btnToggleNativeMic").textContent = "🎙️ Micro USB : Natif";
+            $("btnToggleNativeMic").classList.add("btn-ok");
+          }
+        }
+      } catch (_) {}
+    }
+    setAppPower(true, true);
   }
 
   function renderCameraPairCode() {
     if (!state.pairCode || !/^\d{6}$/.test(state.pairCode)) state.pairCode = genPairCode6();
     $("camPairCodeDisplay").textContent = formatCode6(state.pairCode);
-    // QR Code ultra-court (Version 3 = gros carrés nets scannables à 3 m sur la TV !)
+    // QR Code compact en haut à droite (Version 3 = ultra-net même en petit format !)
     const base = state.cloudUrl || state.lanHubUrl || window.location.origin;
     const url = `${base}/?c=${state.pairCode}`;
     const qrEl = $("camPairQr");
     if (qrEl.dataset.lastUrl !== url) {
-      qrEl.innerHTML = window.SynapseQR.toSvg(url, 152);
+      qrEl.innerHTML = window.SynapseQR.toSvg(url, 66);
       qrEl.dataset.lastUrl = url;
     }
     qrEl.style.display = "inline-block";
-    qrEl.classList.toggle("stopped", !state.broadcasting);
-    if (!state.broadcasting) {
-      $("camNetworkSummary").textContent = "⛔ Caméra arrêtée — appuyez sur 🟢 MARCHE pour activer le code et le direct.";
+    qrEl.classList.toggle("stopped", !state.appPowerOn);
+    if (!state.appPowerOn) {
+      $("camNetworkSummary").textContent = "Appli arrêtée";
       return;
     }
     let lanOk = false, cloudOk = false;
     state.relays.forEach(r => { if (r.connected) { if (r.isLan) lanOk = true; else cloudOk = true; } });
-    const parts = [];
-    if (state.lanHubUrl) parts.push(lanOk ? `Wi-Fi Local OK (${state.lanHubUrl})` : `Wi-Fi Local…`);
-    if (state.cloudUrl) parts.push(cloudOk ? `4G/5G Cloud OK` : `4G/5G Cloud : connexion…`);
-    $("camNetworkSummary").textContent = parts.join(" • ") || "Connexion en cours…";
+    if (lanOk && cloudOk) $("camNetworkSummary").textContent = state.broadcasting ? "Wi-Fi + 4G/5G" : "Veille • Wi-Fi+4G";
+    else if (cloudOk) $("camNetworkSummary").textContent = "4G/5G Cloud OK";
+    else if (lanOk) $("camNetworkSummary").textContent = "Wi-Fi Local OK";
+    else $("camNetworkSummary").textContent = "Connexion…";
   }
 
   function buildCameraMeta() {
     return {
       quality: state.camQuality, privacy: state.privacySilhouette,
+      camPaused: !state.broadcasting,
       battery: state.battery.level, charging: state.battery.charging,
-      audioLevel: state.audioLevel, gpsEnabled: state.gps.enabled,
+      audioLevel: state.broadcasting ? state.audioLevel : 0, gpsEnabled: state.gps.enabled,
       lat: state.gps.enabled ? state.gps.lat : null, lng: state.gps.enabled ? state.gps.lng : null,
     };
   }
@@ -637,6 +652,8 @@
     if (preferNativeUsbMic) {
       try { stream = await navigator.mediaDevices.getUserMedia({ video: vCons, audio: false }); }
       catch (_) { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); }
+      // Petite pause de 250 ms pour laisser le contrôleur USB UVC s'initialiser avant AudioRecord USB
+      await new Promise(r => setTimeout(r, 250));
       const nat = await startNativeUsbMicTrack();
       if (nat && nat.track) {
         stream.addTrack(nat.track);
@@ -736,16 +753,32 @@
     });
   }
 
-  async function toggleBroadcast() {
-    if (state.broadcasting) { stopBroadcast(); return; }
-    try { await startCameraStream(); }
-    catch (e) { toast("❌ Caméra inaccessible : " + (e.message || e)); return; }
+  function syncAppPowerUi() {
+    const appBtn = $("btnAppPower");
+    if (appBtn) {
+      appBtn.textContent = state.appPowerOn ? "⏻ Appli : MARCHE" : "⏻ Appli : ARRÊT";
+      appBtn.classList.toggle("btn-ok", state.appPowerOn);
+      appBtn.classList.toggle("btn-danger", !state.appPowerOn);
+    }
+    const camBtn = $("btnToggleBroadcast");
+    if (camBtn) {
+      camBtn.textContent = state.broadcasting ? "🔴 Couper la caméra" : "🟢 Allumer la caméra";
+      camBtn.classList.toggle("btn-danger", state.broadcasting);
+      camBtn.classList.toggle("btn-ok", !state.broadcasting);
+    }
+    const banner = $("camPausedBanner");
+    if (banner) {
+      banner.style.display = state.broadcasting ? "none" : "flex";
+      const hint = $("camPausedHint");
+      if (hint) {
+        hint.textContent = state.appPowerOn
+          ? "L'application reste active en arrière-plan (prête à redémarrer la caméra)."
+          : "Application totalement arrêtée — rien ne tourne en arrière-plan.";
+      }
+    }
+  }
 
-    state.broadcasting = true;
-    const btn = $("btnToggleBroadcast");
-    btn.textContent = "🔴 ARRÊT — Couper la caméra";
-    btn.classList.remove("btn-ok"); btn.classList.add("btn-danger");
-
+  function connectCameraRelays() {
     if (!state.pairCode || !/^\d{6}$/.test(state.pairCode)) state.pairCode = genPairCode6();
     saveConfig();
     renderCameraPairCode();
@@ -771,30 +804,76 @@
       openRelayConnection(cloud, false, makeAuth);
     }
 
+    clearInterval(state.telemetryTimer);
     state.telemetryTimer = setInterval(() => broadcastToAllRelays({ type: "telemetry", meta: buildCameraMeta() }), 4500);
-    setupTeenPeriodicBeacon();
     if (isAndroid && window.SynapseAndroid.setKeepAliveService) {
-      window.SynapseAndroid.setKeepAliveService(true, "📷 Caméra en marche : " + ($("camNameInput").value || "Synapse CAM"));
+      window.SynapseAndroid.setKeepAliveService(true, "🛡️ Synapse CAM actif : " + ($("camNameInput").value || "Caméra"));
     }
+  }
+
+  async function setAppPower(on, autoStartCamera = false) {
+    if (on) {
+      state.appPowerOn = true;
+      connectCameraRelays();
+      syncAppPowerUi();
+      updateHonestStatusIndicators();
+      if (autoStartCamera && !state.broadcasting) {
+        await startCameraBroadcastOnly();
+      }
+    } else {
+      // ARRÊT COMPLET DE L'APPLICATION ET DE L'ARRIÈRE-PLAN !
+      state.appPowerOn = false;
+      state.broadcasting = false;
+      clearInterval(state.telemetryTimer); state.telemetryTimer = null;
+      clearInterval(state.teenBeaconTimer); state.teenBeaconTimer = null;
+      state.cameraPeers.forEach((_, k) => closeCameraPeer(k));
+      stopCameraStreamOnly();
+      state.lullaby.stop();
+      closeAllRelays();
+      if (isAndroid && window.SynapseAndroid.stopLanBeacon) window.SynapseAndroid.stopLanBeacon();
+      if (isAndroid && window.SynapseAndroid.setKeepAliveService) window.SynapseAndroid.setKeepAliveService(false, "");
+      $("camViewersBadge").textContent = "0 spectateur";
+      if ($("camMicBadge")) { $("camMicBadge").className = "badge"; $("camMicBadge").textContent = "🎙️ Micro"; }
+      syncAppPowerUi();
+      updateHonestStatusIndicators();
+    }
+  }
+
+  async function startCameraBroadcastOnly() {
+    if (!state.appPowerOn) {
+      state.appPowerOn = true;
+      connectCameraRelays();
+    }
+    try { await startCameraStream(); }
+    catch (e) { toast("❌ Caméra inaccessible : " + (e.message || e)); return; }
+    state.broadcasting = true;
+    setupTeenPeriodicBeacon();
+    syncAppPowerUi();
+    pushCameraMeta();
     updateHonestStatusIndicators();
   }
 
-  function stopBroadcast() {
+  function stopCameraBroadcastOnly() {
+    // Coupe UNIQUEMENT l'image + le micro ; si Appli = MARCHE, l'appli reste joignable en veille !
     state.broadcasting = false;
-    clearInterval(state.telemetryTimer); state.telemetryTimer = null;
     clearInterval(state.teenBeaconTimer); state.teenBeaconTimer = null;
     state.cameraPeers.forEach((_, k) => closeCameraPeer(k));
     stopCameraStreamOnly();
     state.lullaby.stop();
-    closeAllRelays();
-    if (isAndroid && window.SynapseAndroid.stopLanBeacon) window.SynapseAndroid.stopLanBeacon();
-    if (isAndroid && window.SynapseAndroid.setKeepAliveService) window.SynapseAndroid.setKeepAliveService(false, "");
-    const btn = $("btnToggleBroadcast");
-    btn.textContent = "🟢 MARCHE — Démarrer la caméra";
-    btn.classList.remove("btn-danger"); btn.classList.add("btn-ok");
     $("camViewersBadge").textContent = "0 spectateur";
-    if ($("camMicBadge")) { $("camMicBadge").className = "badge"; $("camMicBadge").textContent = "🎙️ Micro"; }
+    if ($("camMicBadge")) { $("camMicBadge").className = "badge"; $("camMicBadge").textContent = "⏸️ Micro veille"; }
+    syncAppPowerUi();
+    if (state.appPowerOn) pushCameraMeta();
     updateHonestStatusIndicators();
+  }
+
+  async function toggleBroadcast() {
+    if (state.broadcasting) stopCameraBroadcastOnly();
+    else await startCameraBroadcastOnly();
+  }
+
+  function stopBroadcast() {
+    stopCameraBroadcastOnly();
   }
 
   async function handleWatchRequest(relayKey, peerId) {
@@ -1049,7 +1128,7 @@
       seen.add(c.camToken);
       const existing = state.liveCameras.get(c.camToken);
       const rNew = state.relays.get(relayKey), rOld = existing ? state.relays.get(existing.relayKey) : null;
-      if (!existing || (rNew && rNew.isLan) || !rOld || !rOld.connected) {
+      if (!existing || existing.relayKey === relayKey || (rNew && rNew.isLan) || !rOld || !rOld.connected) {
         state.liveCameras.set(c.camToken, Object.assign({}, c, { relayKey }));
       }
       if (state.role === "monitor") {
@@ -1070,7 +1149,13 @@
       state.liveCameras.forEach(c => { const o = document.createElement("option"); o.value = c.camToken; o.textContent = c.name; shareSel.appendChild(o); });
     }
     renderMosaic();
-    state.liveCameras.forEach((c, tok) => { if (!state.monitorPeers.has(tok)) requestWatchCamera(c); });
+    state.liveCameras.forEach((c, tok) => {
+      if (c.meta && c.meta.camPaused) {
+        closeMonitorPeer(tok);
+      } else if (!state.monitorPeers.has(tok)) {
+        requestWatchCamera(c);
+      }
+    });
   }
 
   function requestWatchCamera(cam) {
@@ -1260,15 +1345,17 @@
     grid.innerHTML = "";
     liveList.forEach((cam) => {
       const m = cam.meta || {}, bat = m.battery != null ? `${m.charging ? "⚡" : "🔋"} ${m.battery}%` : "";
+      const isPaused = !!m.camPaused;
       const hasGps = m.gpsEnabled && m.lat != null;
       const rInfo = state.relays.get(cam.relayKey);
-      const isAudioOn = state.activeAudioToken === cam.camToken;
+      const isAudioOn = !isPaused && state.activeAudioToken === cam.camToken;
       const tile = document.createElement("div");
       tile.className = "cam-tile" + (isAudioOn ? " audio-active" : ""); tile.tabIndex = 0;
       tile.dataset.camToken = cam.camToken;
       tile.innerHTML = `
         <div class="cam-tile-video">
           <video id="vid-${cam.camToken}" autoplay playsinline muted></video>
+          ${isPaused ? `<div class="cam-paused-banner"><div style="font-size:22px;">⏸️</div><strong>Caméra désactivée</strong><div class="hint">Application active en veille</div></div>` : ""}
           <div class="hud-top">
             <span class="hud-chip">${escapeHtml(cam.name)}</span>
             <div class="row" style="gap:4px;">
@@ -1277,7 +1364,7 @@
             </div>
           </div>
           <div class="hud-bot">
-            <span class="hud-chip" style="color:var(--ok);">● DIRECT</span>
+            <span class="hud-chip" style="color:${isPaused ? "var(--warn)" : "var(--ok)"};">${isPaused ? "⏸️ VEILLE" : "● DIRECT"}</span>
             <span class="hud-chip" id="bat-${cam.camToken}">${bat}</span>
           </div>
         </div>
@@ -1800,7 +1887,14 @@
       };
     });
 
-    // Écran Caméra (sobre & télécommande TV)
+    // Écran Caméra (double MARCHE/ARRÊT Appli + Caméra, centré 1 écran TV)
+    if ($("btnAppPower")) {
+      $("btnAppPower").onclick = () => {
+        const next = !state.appPowerOn;
+        setAppPower(next, false);
+        toast(next ? "🟢 Application active (arrière-plan autorisé)" : "🔴 Application totalement arrêtée (arrière-plan coupé)");
+      };
+    }
     $("btnToggleBroadcast").onclick = toggleBroadcast;
     $("btnCycleVideoDevice").onclick = cycleCameraDevice;
     $("btnCamTorch").onclick = toggleTorch;

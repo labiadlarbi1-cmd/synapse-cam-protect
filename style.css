@@ -190,23 +190,68 @@ input[type="text"], input[type="password"], input[type="url"], input[type="tel"]
   background: rgba(56, 189, 248, 0.16); border-color: var(--accent); color: #e0f2fe;
 }
 
-/* Cartes visuelles des 4 modes (Sécurité / Bébé / Anciens / Ado) */
+/* Cartes visuelles des 4 modes (Sécurité / Bébé / Anciens / Ado) — 1 SEULE LIGNE CENTRÉE SUR TV ! */
+.cam-topbar {
+  padding: 6px 14px;
+  gap: 8px;
+}
+.top-pair-box {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 8px; border-radius: 10px;
+  background: #0c141d; border: 1px solid var(--border-hi);
+}
+.top-pair-meta { text-align: right; line-height: 1.2; }
+.top-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 18px; font-weight: 800; letter-spacing: 2px; color: var(--ok);
+}
+.top-net { font-size: 10px; color: var(--muted); max-width: 145px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qr-box.qr-mini { padding: 3px; border-radius: 6px; line-height: 0; }
+
+.cam-center-stage {
+  width: 100%; max-width: 980px; margin: 0 auto; padding: 8px 14px 10px;
+  flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 8px;
+}
+.cam-main-card { margin-bottom: 0; padding: 10px 12px; }
+.cam-stage-center {
+  width: min(100%, 620px); max-height: 41vh; margin: 0 auto; aspect-ratio: 16 / 9;
+}
+.cam-paused-banner {
+  position: absolute; inset: 0; background: rgba(7, 11, 16, 0.88);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  text-align: center; padding: 12px; z-index: 4;
+}
+.cam-power-quality-row {
+  display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
+  margin-top: 8px;
+}
+.cam-img-power-btn { padding: 8px 16px; font-size: 13px; font-weight: 800; }
+
+.mode-cards-row {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+}
+@media (max-width: 680px) { .mode-cards-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.cam-actions-row {
+  display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+}
+
 .mode-cards-grid {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
 }
 .mode-card {
-  display: flex; align-items: center; gap: 9px; text-align: left;
-  padding: 9px 10px; border-radius: 11px;
-  background: #0e141c; border: 1.5px solid var(--border);
+  display: flex; align-items: center; gap: 8px; text-align: left;
+  padding: 8px 10px; border-radius: 11px;
+  background: var(--panel); border: 1.5px solid var(--border);
   color: var(--text); cursor: pointer; transition: border-color 0.14s ease, background 0.14s ease;
 }
 .mode-card:hover { border-color: var(--accent); background: var(--panel-2); }
 .mode-card.active {
-  border-color: var(--ok); background: rgba(52, 211, 153, 0.12);
+  border-color: var(--ok); background: rgba(52, 211, 153, 0.14);
 }
-.mode-card .mc-ico { font-size: 24px; line-height: 1; flex-shrink: 0; }
+.mode-card .mc-ico { font-size: 22px; line-height: 1; flex-shrink: 0; }
 .mode-card strong { display: block; font-size: 13px; font-weight: 800; color: var(--text); }
-.mode-card small { display: block; font-size: 10.5px; color: var(--muted); margin-top: 1px; }
+.mode-card small { display: block; font-size: 10px; color: var(--muted); margin-top: 1px; }
 
 /* Encadré Code 6 chiffres sobre */
 .pair-code-box {
