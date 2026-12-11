@@ -59,6 +59,7 @@
     audioCtx: null,
     analyser: null,
     audioLevel: 0,
+    nativeMic: { ws: null, ctx: null, proc: null, sink: null, dest: null, track: null, label: "" },
     vuTimer: null,
     analyzeTimer: null,
     telemetryTimer: null,
@@ -71,6 +72,7 @@
     fallState: { uprightTs: 0, prevCenterY: 0.4, lowStillCount: 0, countdownTimer: null, remaining: 0 },
     // Moniteur / Cockpit TV
     gridCols: "auto",
+    monModeFilter: "all",
     tvWallMode: false,
     pairedCameras: {},
     liveCameras: new Map(),
@@ -257,6 +259,7 @@
     if ($("fullscreenModal").classList.contains("open")) { closeFullscreen(); return true; }
     if ($("addCamModal").classList.contains("open")) { closeAddCamModal(); return true; }
     if ($("emergencyModal").classList.contains("open")) { $("emergencyModal").classList.remove("open"); focusSoon(); return true; }
+    if ($("partyQrBigModal") && $("partyQrBigModal").classList.contains("open")) { $("partyQrBigModal").classList.remove("open"); focusSoon(); return true; }
     if ($("shareModal").classList.contains("open")) { $("shareModal").classList.remove("open"); focusSoon(); return true; }
     if (state.tvWallMode) { setTvWallMode(false); focusSoon(); return true; }
     if (state.role === "monitor") {
@@ -550,6 +553,102 @@
     } catch (_) { return null; }
   }
 
+  function stopNativeUsbMic() {
+    const nm = state.nativeMic;
+    if (!nm) return;
+    try { if (nm.ws) { nm.ws.onmessage = null; nm.ws.onclose = null; nm.ws.close(); } } catch (_) {}
+    try { if (nm.proc) nm.proc.disconnect(); } catch (_) {}
+    try { if (nm.sink) nm.sink.disconnect(); } catch (_) {}
+    try { if (nm.track) nm.track.stop(); } catch (_) {}
+    try { if (nm.ctx && nm.ctx.state !== "closed") nm.ctx.close(); } catch (_) {}
+    state.nativeMic = { ws: null, ctx: null, proc: null, sink: null, dest: null, track: null, label: "" };
+  }
+
+  function startNativeUsbMicTrack() {
+    return new Promise((resolve) => {
+      stopNativeUsbMic();
+      const wsUrl = window.location.origin.replace(/^http/, "ws") + "/local/usb-mic";
+      let ws;
+      try { ws = new WebSocket(wsUrl); } catch (_) { resolve(null); return; }
+      ws.binaryType = "arraybuffer";
+      state.nativeMic.ws = ws;
+
+      let settled = false;
+      const done = (val) => { if (!settled) { settled = true; clearTimeout(tid); resolve(val); } };
+      const tid = setTimeout(() => { stopNativeUsbMic(); done(null); }, 3000);
+
+      let inRate = 16000;
+      let ctx = null, ring = null, ringCap = 16384, wPos = 0, rPos = 0, count = 0;
+
+      const pushSamples = (int16) => {
+        if (!ring || !ctx) return;
+        const outRate = ctx.sampleRate || 48000;
+        const ratio = outRate / inRate;
+        const outLen = Math.max(1, Math.round(int16.length * ratio));
+        for (let i = 0; i < outLen; i++) {
+          const srcPos = i / ratio;
+          const idx0 = Math.floor(srcPos);
+          const idx1 = Math.min(int16.length - 1, idx0 + 1);
+          const frac = srcPos - idx0;
+          const s = ((int16[idx0] * (1 - frac) + int16[idx1] * frac) / 32768.0);
+          ring[wPos] = s;
+          wPos = (wPos + 1) % ringCap;
+          if (count < ringCap) count++;
+          else rPos = (rPos + 1) % ringCap;
+        }
+        // Limiter la latence max à ~120 ms
+        const maxLag = Math.floor(outRate * 0.12);
+        if (count > maxLag) {
+          const drop = count - Math.floor(outRate * 0.04);
+          rPos = (rPos + drop) % ringCap;
+          count -= drop;
+        }
+      };
+
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === "string") {
+          try {
+            const meta = JSON.parse(ev.data);
+            if (!meta || !meta.ok) { stopNativeUsbMic(); done(null); return; }
+            inRate = Number(meta.sampleRate) || 16000;
+            const AC = window.AudioContext || window.webkitAudioContext;
+            ctx = new AC();
+            if (ctx.state === "suspended") ctx.resume().catch(() => {});
+            ringCap = Math.max(16384, Math.floor((ctx.sampleRate || 48000) * 0.6));
+            ring = new Float32Array(ringCap);
+            const dest = ctx.createMediaStreamDestination();
+            const proc = ctx.createScriptProcessor(1024, 1, 1);
+            proc.onaudioprocess = (e) => {
+              const out = e.outputBuffer.getChannelData(0);
+              for (let i = 0; i < out.length; i++) {
+                if (count > 0) {
+                  out[i] = ring[rPos];
+                  rPos = (rPos + 1) % ringCap;
+                  count--;
+                } else {
+                  out[i] = 0;
+                }
+              }
+            };
+            // Connecter au MediaStream WebRTC + un sink 0-gain (garantit le tirage audio sur toute WebView sans Larsen TV)
+            proc.connect(dest);
+            const sink = ctx.createGain();
+            sink.gain.value = 0;
+            proc.connect(sink);
+            sink.connect(ctx.destination);
+            const track = dest.stream.getAudioTracks()[0] || null;
+            state.nativeMic = { ws, ctx, proc, sink, dest, track, label: meta.device || "Micro USB", isUsb: !!meta.isUsb };
+            done(track ? { track, label: meta.device || "Micro USB", isUsb: !!meta.isUsb } : null);
+          } catch (_) { stopNativeUsbMic(); done(null); }
+        } else if (ev.data instanceof ArrayBuffer) {
+          pushSamples(new Int16Array(ev.data));
+        }
+      };
+      ws.onerror = () => { if (!settled) { stopNativeUsbMic(); done(null); } };
+      ws.onclose = () => { if (!settled) { done(null); } };
+    });
+  }
+
   async function startCameraStream() {
     stopCameraStreamOnly();
     const preset = QUALITY_PRESETS[state.camQuality] || QUALITY_PRESETS["720p"];
@@ -560,34 +659,58 @@
     } else {
       vCons.facingMode = { ideal: state.facingMode };
     }
-    // Micro de la caméra/webcam pris AUTOMATIQUEMENT (echoCancellation:false -> utilise AudioSource.MIC USB sur Box TV !)
-    const usbAudioId = await pickBestCameraAudioDeviceId();
-    const aCons = { echoCancellation: false, noiseSuppression: false, autoGainControl: true };
-    if (usbAudioId) aCons.deviceId = { ideal: usbAudioId };
+
+    // Détection matérielle Android native : si un micro USB (webcam) est détecté sur la Box TV,
+    // on ouvre d'abord la vidéo seule puis on capture le micro USB en natif Android (AudioRecord TYPE_USB_DEVICE)
+    // pour éviter tout verrouillage / blocage sur le micro muet de la télécommande !
+    let preferNativeUsbMic = false;
+    if (isAndroid && typeof window.SynapseAndroid.getNativeAudioInfo === "function") {
+      try {
+        const na = JSON.parse(window.SynapseAndroid.getNativeAudioInfo());
+        if (na && na.ok && na.hasUsbMic) preferNativeUsbMic = true;
+      } catch (_) {}
+    }
 
     let stream = null;
-    try { stream = await navigator.mediaDevices.getUserMedia({ video: vCons, audio: aCons }); }
-    catch (_) {
-      try { stream = await navigator.mediaDevices.getUserMedia({ video: vCons, audio: true }); }
-      catch (_2) {
-        try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); }
-        catch (_3) {
-          // Fallback spécial Box Android TV : ouvrir vidéo UVC et audio UAC séparément puis fusionner !
-          let vStream = null;
-          try { vStream = await navigator.mediaDevices.getUserMedia({ video: vCons, audio: false }); }
-          catch (_4) { vStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); }
-          stream = vStream;
-          try {
-            const aStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: aCons }).catch(() => navigator.mediaDevices.getUserMedia({ video: false, audio: true }));
-            aStream.getAudioTracks().forEach(t => stream.addTrack(t));
-          } catch (_5) {}
+    let usingNativeMicLabel = "";
+    if (preferNativeUsbMic) {
+      try { stream = await navigator.mediaDevices.getUserMedia({ video: vCons, audio: false }); }
+      catch (_) { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); }
+      const nat = await startNativeUsbMicTrack();
+      if (nat && nat.track) {
+        stream.addTrack(nat.track);
+        usingNativeMicLabel = nat.isUsb ? "USB" : "Natif";
+      }
+    }
+
+    if (!stream) {
+      const usbAudioId = await pickBestCameraAudioDeviceId();
+      const aCons = { echoCancellation: false, noiseSuppression: false, autoGainControl: true };
+      if (usbAudioId) aCons.deviceId = { ideal: usbAudioId };
+      try { stream = await navigator.mediaDevices.getUserMedia({ video: vCons, audio: aCons }); }
+      catch (_) {
+        try { stream = await navigator.mediaDevices.getUserMedia({ video: vCons, audio: true }); }
+        catch (_2) {
+          try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); }
+          catch (_3) {
+            try { stream = await navigator.mediaDevices.getUserMedia({ video: vCons, audio: false }); }
+            catch (_4) { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); }
+          }
         }
       }
     }
-    // Si le flux n'a toujours pas d'audio, tenter une capture audio séparée (cas fréquent des webcams USB sur Android TV)
+
+    // Fallback final Android : si aucun micro n'a été obtenu par WebView, basculer sur le pilote AudioRecord natif
+    if (stream && !stream.getAudioTracks().length && isAndroid && typeof window.SynapseAndroid.getNativeAudioInfo === "function") {
+      const nat = await startNativeUsbMicTrack();
+      if (nat && nat.track) {
+        stream.addTrack(nat.track);
+        usingNativeMicLabel = nat.isUsb ? "USB" : "Natif";
+      }
+    }
     if (stream && !stream.getAudioTracks().length) {
       try {
-        const aStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: aCons }).catch(() => navigator.mediaDevices.getUserMedia({ video: false, audio: true }));
+        const aStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
         aStream.getAudioTracks().forEach(t => stream.addTrack(t));
       } catch (_) {}
     }
@@ -608,7 +731,7 @@
       if (at) {
         at.enabled = true;
         $("camMicBadge").className = "badge ok";
-        $("camMicBadge").textContent = "🎙️ Micro OK";
+        $("camMicBadge").textContent = usingNativeMicLabel ? `🎙️ Micro ${usingNativeMicLabel}` : "🎙️ Micro OK";
       } else {
         $("camMicBadge").className = "badge danger";
         $("camMicBadge").textContent = "🔇 Pas de micro";
@@ -622,6 +745,7 @@
   function stopCameraStreamOnly() {
     clearInterval(state.vuTimer); state.vuTimer = null;
     clearInterval(state.analyzeTimer); state.analyzeTimer = null;
+    stopNativeUsbMic();
     if (state.localRawStream) { state.localRawStream.getTracks().forEach(t => t.stop()); state.localRawStream = null; }
     if (state.localProcessedStream) { state.localProcessedStream.getTracks().forEach(t => t.stop()); state.localProcessedStream = null; }
   }
@@ -1018,16 +1142,25 @@
     const prev = state.monitorPeers.get(tok); if (prev && prev.pc) try { prev.pc.close(); } catch (_) {}
 
     const pc = new RTCPeerConnection({ iceServers: getIceServers() });
+    // Séparation stricte : videoStream -> <video> (muet), audioStream -> <audio> exclusif, stream -> MediaRecorder
     const remoteStream = new MediaStream();
-    const entry = { pc, stream: remoteStream, audioSender: null, relayKey, camClientId, lastBytes: 0, lastTs: 0 };
+    const videoStream = new MediaStream();
+    const audioStream = new MediaStream();
+    const entry = { pc, stream: remoteStream, videoStream, audioStream, audioSender: null, relayKey, camClientId, lastBytes: 0, lastTs: 0, lastAudioBytes: 0, lastAudioTs: 0 };
     state.monitorPeers.set(tok, entry);
 
     pc.ontrack = (ev) => {
       remoteStream.addTrack(ev.track);
-      attachStreamToTile(tok, remoteStream);
-      if (state.activeFsToken === tok) { $("fsVideo").srcObject = remoteStream; $("fsVideo").play().catch(() => {}); }
-      if (ev.track.kind === "audio" && state.activeAudioToken === tok) {
-        attachExclusiveAudioStream(tok);
+      if (ev.track.kind === "video") {
+        videoStream.addTrack(ev.track);
+        attachStreamToTile(tok, videoStream);
+        if (state.activeFsToken === tok) { $("fsVideo").srcObject = videoStream; $("fsVideo").play().catch(() => {}); }
+      } else if (ev.track.kind === "audio") {
+        ev.track.enabled = true;
+        audioStream.addTrack(ev.track);
+        if (state.activeAudioToken === tok) {
+          attachExclusiveAudioStream(tok);
+        }
       }
     };
     pc.onicecandidate = (ev) => { if (ev.candidate) sendToRelay(relayKey, { type: "ice-candidate", to: camClientId, camToken: tok, candidate: ev.candidate }); };
@@ -1040,7 +1173,6 @@
       }
     };
     await pc.setRemoteDescription(new RTCSessionDescription(sdp));
-    // Transceiver audio propre sans oscillateur silencieux -> reste sur le vrai haut-parleur Android !
     if (pc.getTransceivers) {
       const audioTrans = pc.getTransceivers().find(t => (t.receiver?.track?.kind === "audio") || (t.sender?.track?.kind === "audio"));
       if (audioTrans) {
@@ -1082,13 +1214,13 @@
       return true;
     }
     const peer = state.monitorPeers.get(tok);
-    const tracks = peer && peer.stream ? peer.stream.getAudioTracks() : [];
+    const tracks = (peer && peer.audioStream) ? peer.audioStream.getAudioTracks() : (peer && peer.stream ? peer.stream.getAudioTracks() : []);
     if (!tracks.length) {
       el.srcObject = null;
       return false;
     }
     tracks.forEach(t => { t.enabled = true; });
-    el.srcObject = new MediaStream(tracks);
+    el.srcObject = peer.audioStream || new MediaStream(tracks);
     el.muted = false;
     el.volume = 1.0;
     el.play().catch(() => {});
@@ -1147,14 +1279,26 @@
     if (state.activeFsToken === c.camToken) $("btnFsMap").style.display = (c.meta.gpsEnabled && c.meta.lat != null) ? "inline-flex" : "none";
   }
 
+  function modeBadgeLabel(mode, zone) {
+    if (mode === "baby") return "👶 Bébé";
+    if (mode === "senior") return "🧓 Anciens";
+    if (mode === "teen") return "🎒 Ado";
+    return "🛡️ " + (zone || "Sécurité");
+  }
+
   function renderMosaic() {
     const grid = $("mosaicGrid");
     grid.className = "mosaic-grid" + (state.gridCols !== "auto" ? " cols-" + state.gridCols : "");
-    const liveList = Array.from(state.liveCameras.values());
-    const offlineList = Object.values(state.pairedCameras).filter(p => !state.liveCameras.has(p.camToken));
-    $("monCamCount").textContent = `${liveList.length} en ligne / ${Object.keys(state.pairedCameras).length}`;
+    const allLive = Array.from(state.liveCameras.values());
+    const liveList = state.monModeFilter === "all" ? allLive : allLive.filter(c => (c.mode || "security") === state.monModeFilter);
+    const offlineList = state.monModeFilter === "all" ? Object.values(state.pairedCameras).filter(p => !state.liveCameras.has(p.camToken)) : [];
+    $("monCamCount").textContent = `${allLive.length} en ligne / ${Object.keys(state.pairedCameras).length}`;
 
     if (!liveList.length && !offlineList.length) {
+      if (state.monModeFilter !== "all" && allLive.length > 0) {
+        grid.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center; padding:24px;"><p class="hint" style="margin:0;">Aucune caméra active dans ce mode pour l'instant.</p></div>`;
+        return;
+      }
       grid.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center; padding:32px;"><div style="font-size:38px; margin-bottom:8px;">🖥️</div><h3 style="margin:0 0 6px;">Ajoutez votre 1re caméra en 5 secondes</h3><p class="hint" style="max-width:460px; margin:0 auto 14px;">Allumez votre Box TV, PC ou téléphone en Mode Caméra puis cliquez ci-dessous (1 clic en Wi-Fi, ou Code 6 chiffres en 4G/5G).</p><button class="btn btn-ok btn-lg" id="btnEmptyAddCam" type="button">+ Ajouter une caméra</button></div>`;
       const b = $("btnEmptyAddCam"); if (b) b.onclick = openAddCamModal;
       return;
@@ -1187,7 +1331,7 @@
         <div class="cam-tile-foot">
           <div class="tile-audio"><div class="tile-audio-fill" id="au-${cam.camToken}" style="width:${m.audioLevel || 0}%"></div></div>
           <div class="row-between">
-            <span class="badge">${escapeHtml(cam.zone)}</span>
+            <span class="badge">${escapeHtml(modeBadgeLabel(cam.mode, cam.zone))}</span>
             <div class="row">
               <button class="btn btn-sm ${isAudioOn ? "btn-ok" : ""}" data-snd="1" id="snd-${cam.camToken}" type="button" title="Écouter cette caméra (coupe les autres)">${isAudioOn ? "🔊 Son" : "🔇"}</button>
               <button class="btn btn-sm" id="gps-${cam.camToken}" style="display:${hasGps ? "inline-flex" : "none"};" type="button">🗺️</button>
@@ -1204,7 +1348,7 @@
       tile.querySelector("#gps-" + cam.camToken).onclick = (e) => { e.stopPropagation(); const c = state.liveCameras.get(cam.camToken); if (c?.meta?.lat != null) openExternalMap(c.meta.lat, c.meta.lng, c.name); };
       grid.appendChild(tile);
       const p = state.monitorPeers.get(cam.camToken);
-      if (p && p.stream) attachStreamToTile(cam.camToken, p.stream);
+      if (p && (p.videoStream || p.stream)) attachStreamToTile(cam.camToken, p.videoStream || p.stream);
     });
 
     offlineList.forEach((off) => {
@@ -1237,11 +1381,16 @@
     $("fsRecDest").value = state.settings.defaultRecDest || "phone";
     $("btnFsMap").style.display = (cam.meta && cam.meta.gpsEnabled && cam.meta.lat != null) ? "inline-flex" : "none";
     const fsv = $("fsVideo");
-    fsv.muted = true; // Le son passe par #monitorActiveAudio (écoute exclusive propre sur haut-parleur)
-    if (peer && peer.stream) { fsv.srcObject = peer.stream; fsv.play().catch(() => {}); }
+    fsv.muted = true; // Le son passe par #monitorActiveAudio (flux audio séparé propre sur haut-parleur)
+    if (peer && (peer.videoStream || peer.stream)) { fsv.srcObject = peer.videoStream || peer.stream; fsv.play().catch(() => {}); }
     setExclusiveAudioCamera(tok, true); // Active automatiquement l'écoute de cette caméra (et coupe toute autre)
     $("btnFsPtt").disabled = !state.allowTalk; $("btnFsTalkToggle").disabled = !state.allowTalk;
     $("fsRemoteTools").style.display = state.role === "guest" ? "none" : "flex";
+    // Contrôles contextuels stricts : berceuses UNIQUEMENT en mode Bébé, silhouette UNIQUEMENT en mode Anciens, carte Ado UNIQUEMENT en mode Ado !
+    const cmode = cam.mode || "security";
+    if ($("fsBabyTools")) $("fsBabyTools").style.display = cmode === "baby" ? "inline-flex" : "none";
+    if ($("fsSeniorTools")) $("fsSeniorTools").style.display = cmode === "senior" ? "inline-flex" : "none";
+    if ($("fsTeenTools")) $("fsTeenTools").style.display = cmode === "teen" ? "inline-flex" : "none";
     $("fullscreenModal").classList.add("open");
     focusSoon($("fullscreenModal"));
 
@@ -1255,7 +1404,7 @@
     if (!peer || !peer.pc || !peer.pc.getStats) return;
     try {
       const stats = await peer.pc.getStats();
-      let res = "", fps = "", mbps = "", rtt = "", route = "P2P";
+      let res = "", fps = "", mbps = "", akbps = "", rtt = "", route = "P2P";
       stats.forEach((rep) => {
         if (rep.type === "inbound-rtp" && rep.kind === "video") {
           if (rep.frameWidth) res = `${rep.frameWidth}×${rep.frameHeight}`;
@@ -1264,10 +1413,18 @@
           if (peer.lastBytes && now > peer.lastTs) mbps = `${(((rep.bytesReceived - peer.lastBytes) * 8) / ((now - peer.lastTs) * 1000)).toFixed(1)} Mbps`;
           peer.lastBytes = rep.bytesReceived; peer.lastTs = now;
         }
+        if (rep.type === "inbound-rtp" && rep.kind === "audio") {
+          const now = rep.timestamp || Date.now();
+          if (peer.lastAudioBytes && now > peer.lastAudioTs) {
+            const kb = Math.round(((rep.bytesReceived - peer.lastAudioBytes) * 8) / (now - peer.lastAudioTs));
+            if (kb > 0) akbps = `🔊 ${kb} kbps`;
+          }
+          peer.lastAudioBytes = rep.bytesReceived; peer.lastAudioTs = now;
+        }
         if (rep.type === "candidate-pair" && rep.state === "succeeded" && rep.currentRoundTripTime != null) rtt = `${Math.round(rep.currentRoundTripTime * 1000)} ms`;
         if (rep.type === "remote-candidate" && rep.candidateType === "relay") route = "TURN";
       });
-      const out = [res, fps, mbps, rtt, route].filter(Boolean);
+      const out = [res, fps, mbps, akbps, rtt, route].filter(Boolean);
       if (out.length) $("fsStatsHud").textContent = out.join(" • ");
     } catch (_) {}
   }
@@ -1540,8 +1697,15 @@
     if (state.party.hostCode === room.code || (!state.party.guestCode && state.role === "monitor")) {
       state.party.hostCode = room.code; $("partyHostPanel").style.display = "block";
       $("partyActiveTitle").textContent = room.title; $("partyActiveCode").textContent = room.code;
-      const url = `${relayKey}/?party=${encodeURIComponent(room.code)}`;
-      $("partyShareUrl").textContent = url; $("partyQrBox").innerHTML = window.SynapseQR.toSvg(url, 150);
+      const publicBase = state.cloudUrl || relayKey || window.location.origin;
+      const url = `${publicBase}/?party=${encodeURIComponent(room.code)}`;
+      $("partyShareUrl").textContent = url;
+      $("partyQrBox").innerHTML = window.SynapseQR.toSvg(url, 188);
+      if ($("partyQrBigBox")) {
+        $("partyQrBigBox").innerHTML = window.SynapseQR.toSvg(url, 260);
+        $("partyQrBigCode").textContent = room.code;
+        $("partyQrBigTitle").textContent = room.title || "Retour de Soirée";
+      }
       const list = $("partyGuestsList");
       if (!room.guests?.length) list.innerHTML = '<div class="hint">En attente de vos invités…</div>';
       else {
@@ -1690,18 +1854,42 @@
     $("btnEcoScreen").onclick = () => { state.ecoScreen = true; $("ecoCurtain").classList.add("open"); };
     $("ecoCurtain").onclick = () => { state.ecoScreen = false; $("ecoCurtain").classList.remove("open"); focusSoon(); };
     $("btnScanUsb").onclick = () => {
+      const parts = [];
       if (isAndroid && window.SynapseAndroid.scanUsbDevices) {
         try {
           const r = JSON.parse(window.SynapseAndroid.scanUsbDevices());
-          const parts = []; if (r.videoDevices?.length) parts.push("🎥 " + r.videoDevices.map(x => x.name).join(", "));
-          $("usbScanResult").textContent = parts.join(" • ") || "Branchez votre webcam USB/OTG puis rescannez.";
+          if (r.videoDevices?.length) parts.push("🎥 " + r.videoDevices.map(x => x.name).join(", "));
         } catch (_) {}
       }
+      if (isAndroid && window.SynapseAndroid.getNativeAudioInfo) {
+        try {
+          const a = JSON.parse(window.SynapseAndroid.getNativeAudioInfo());
+          if (a && a.ok && a.bestName) parts.push((a.hasUsbMic ? "🎙️ USB : " : "🎙️ ") + a.bestName);
+        } catch (_) {}
+      }
+      $("usbScanResult").textContent = parts.join(" • ") || "Branchez votre webcam USB/OTG puis rescannez.";
       enumerateVideoDevices();
     };
 
-    // Modale Options Caméra (100 % boutons D-Pad)
-    $("btnOpenCamOptions").onclick = () => { $("camOptionsModal").classList.add("open"); focusSoon($("camOptionsModal")); };
+    // Modale Options Caméra & 4 Cartes Visuelles de Modes
+    const applyCameraMode = (m) => {
+      state.cameraMode = m;
+      setPillActive("camModePills", "mode", m);
+      document.querySelectorAll("#camVisualModeGrid .mode-card").forEach(c => c.classList.toggle("active", c.dataset.vmode === m));
+      ["security", "baby", "senior", "teen"].forEach(k => { $("panel-mode-" + k).style.display = k === m ? "block" : "none"; });
+      const labels = { security: "🛡️ Sécurité", baby: "👶 Bébé", senior: "🧓 Anciens", teen: "🎒 Ado" };
+      const btnLabels = { security: "⚙️ Réglages du mode Sécurité", baby: "⚙️ Réglages Bébé & Berceuses", senior: "⚙️ Réglages Anciens (Chute & SOS)", teen: "⚙️ Réglages Ado (GPS & Arrivée)" };
+      $("camHudMode").textContent = labels[m] || "🛡️ Sécurité";
+      if ($("btnOpenActiveModeSettings")) $("btnOpenActiveModeSettings").textContent = btnLabels[m] || "⚙️ Réglages";
+      if (m === "security") { state.camZone = "Sécurité"; setPillActive("camZonePills", "zone", "Sécurité"); }
+      if (m === "baby") { state.camZone = "Bébé"; setPillActive("camZonePills", "zone", "Bébé"); }
+      if (m === "senior") { state.camZone = "Senior"; setPillActive("camZonePills", "zone", "Senior"); }
+      if (m === "teen") { state.camZone = "Ado"; setPillActive("camZonePills", "zone", "Ado"); setupTeenPeriodicBeacon(); }
+      refreshCameraAnalyzerLoop(); pushCameraMeta();
+    };
+    const openModeSettings = () => { $("camOptionsModal").classList.add("open"); focusSoon($("camOptionsModal")); };
+    $("btnOpenCamOptions").onclick = openModeSettings;
+    if ($("btnOpenActiveModeSettings")) $("btnOpenActiveModeSettings").onclick = openModeSettings;
     $("btnCloseCamOptions").onclick = () => { $("camOptionsModal").classList.remove("open"); focusSoon(); };
     $("camNameInput").oninput = () => { $("camTitleHead").textContent = $("camNameInput").value || "Caméra"; saveConfig(); pushCameraMeta(); };
     $("camCloudInput").onchange = () => { state.cloudUrl = normalizeHttpBase($("camCloudInput").value); $("setCloudUrl").value = state.cloudUrl; saveConfig(); };
@@ -1709,16 +1897,18 @@
     document.querySelectorAll("#camZonePills .q-pill").forEach(b => {
       b.onclick = () => { state.camZone = b.dataset.zone; setPillActive("camZonePills", "zone", state.camZone); saveConfig(); pushCameraMeta(); };
     });
-    document.querySelectorAll("#camModePills .q-pill").forEach(b => {
+    document.querySelectorAll("#camModePills .q-pill").forEach(b => { b.onclick = () => applyCameraMode(b.dataset.mode); });
+    document.querySelectorAll("#camVisualModeGrid .mode-card").forEach(b => {
       b.onclick = () => {
-        const m = b.dataset.mode; state.cameraMode = m; setPillActive("camModePills", "mode", m);
-        ["security", "baby", "senior", "teen"].forEach(k => { $("panel-mode-" + k).style.display = k === m ? "block" : "none"; });
-        $("camHudMode").textContent = m === "baby" ? "👶 Bébé" : m === "senior" ? "🧓 Senior" : m === "teen" ? "🎒 Ado" : "🛡️ Sécurité";
-        if (m === "baby") { state.camZone = "Bébé"; setPillActive("camZonePills", "zone", "Bébé"); }
-        if (m === "senior") { state.camZone = "Senior"; setPillActive("camZonePills", "zone", "Senior"); }
-        if (m === "teen") { state.camZone = "Ado"; setPillActive("camZonePills", "zone", "Ado"); setupTeenPeriodicBeacon(); }
-        refreshCameraAnalyzerLoop(); pushCameraMeta();
+        const m = b.dataset.vmode;
+        const already = state.cameraMode === m;
+        applyCameraMode(m);
+        if (already) openModeSettings();
+        else toast(`Mode activé : ${b.querySelector("strong").textContent}`);
       };
+    });
+    document.querySelectorAll("#monModeFilterPills .q-pill").forEach(b => {
+      b.onclick = () => { state.monModeFilter = b.dataset.mfilter; setPillActive("monModeFilterPills", "mfilter", state.monModeFilter); renderMosaic(); };
     });
 
     $("btnToggleMotion").onclick = () => {
@@ -1799,6 +1989,7 @@
     $("btnFsSnapshot").onclick = takeTimestampedSnapshot;
     $("btnFsMute").onclick = () => toggleExclusiveAudioCamera(state.activeFsToken);
     $("btnFsMap").onclick = () => { const c = state.liveCameras.get(state.activeFsToken); if (c?.meta?.lat != null) openExternalMap(c.meta.lat, c.meta.lng, c.name); };
+    if ($("btnFsTeenMap")) $("btnFsTeenMap").onclick = () => { const c = state.liveCameras.get(state.activeFsToken); if (c?.meta?.lat != null) openExternalMap(c.meta.lat, c.meta.lng, c.name); else toast("📍 GPS Ado non activé sur cette caméra."); };
     $("btnFsZoomIn").onclick = () => { state.fsZoom = Math.min(6, state.fsZoom + 0.5); applyFsTransform(); };
     $("btnFsZoomOut").onclick = () => { state.fsZoom = Math.max(1, state.fsZoom - 0.5); applyFsTransform(); };
     $("btnFsRotate").onclick = () => { state.fsRotate = (state.fsRotate + 90) % 360; applyFsTransform(); };
@@ -1818,12 +2009,14 @@
     ptt.addEventListener("pointerup", stopP); ptt.addEventListener("pointerleave", stopP); ptt.addEventListener("pointercancel", stopP);
     $("btnFsTalkToggle").onclick = () => { state.talkingContinuous = !state.talkingContinuous; $("btnFsTalkToggle").textContent = `🗣️ Parler : ${state.talkingContinuous ? "ON" : "OFF"}`; setTalkActive(state.talkingContinuous); };
 
-    // Soirée
+    // Soirée (toujours sur le relais Cloud 4G/5G pour que les invités puissent l'utiliser sur la route !)
     $("btnCreateParty").onclick = () => {
-      const k = state.primaryRelayKey || state.cloudUrl, r = ensureMonitorConnectedTo(k, false);
+      const k = state.cloudUrl || state.primaryRelayKey || window.location.origin, r = ensureMonitorConnectedTo(k, false);
       const go = () => sendToRelay(k, { type: "party-create", title: $("partyTitleInput").value.trim() || "Soirée", hostName: $("partyHostInput").value.trim() || "Hôte", hours: Number($("partyDurationSelect").value || 12) });
-      if (r?.ws?.readyState === WebSocket.OPEN) go(); else setTimeout(go, 600);
+      if (r?.ws?.readyState === WebSocket.OPEN) go(); else setTimeout(go, 800);
     };
+    if ($("btnShowPartyQrBig")) $("btnShowPartyQrBig").onclick = () => { $("partyQrBigModal").classList.add("open"); focusSoon($("partyQrBigModal")); };
+    if ($("btnClosePartyQrBig")) $("btnClosePartyQrBig").onclick = () => { $("partyQrBigModal").classList.remove("open"); focusSoon(); };
     $("btnCloseParty").onclick = () => state.party.hostCode && broadcastToAllRelays({ type: "party-close", code: state.party.hostCode });
     $("btnCopyPartyLink").onclick = () => { navigator.clipboard?.writeText($("partyShareUrl").textContent); toast("📋 Lien copié !"); };
     $("btnSharePartyLink").onclick = () => { const t = `🎉 Suivi retour de soirée : ${$("partyShareUrl").textContent}`; if (isAndroid && window.SynapseAndroid.shareText) window.SynapseAndroid.shareText(t); else navigator.share?.({ title: "Soirée", text: t }).catch(() => {}); };
@@ -1831,7 +2024,7 @@
       const code = $("guestPartyCodeInput").value.trim().toUpperCase(), name = $("guestNameInput").value.trim();
       if (!code || !name) { toast("⚠️ Entrez le code et votre prénom."); return; }
       state.party.guestCode = code;
-      const base = state.primaryRelayKey || state.cloudUrl || window.location.origin;
+      const base = state.cloudUrl || state.primaryRelayKey || window.location.origin;
       openRelayConnection(base, false, () => ({ type: "party-join", code, name, guestId: state.party.guestId, battery: state.battery.level }));
       broadcastToAllRelays({ type: "party-join", code, name, guestId: state.party.guestId, battery: state.battery.level });
       $("guestPartyControls").style.display = "block";

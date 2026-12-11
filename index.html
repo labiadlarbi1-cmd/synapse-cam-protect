@@ -93,31 +93,50 @@
           <div id="incomingAudioContainer" style="display:none;"></div>
         </div>
 
-        <!-- Colonne Droite : Code 6 chiffres + QR + 3 boutons simples (Zéro choix micro, Zéro scroll !) -->
+        <!-- Colonne Droite : Code 6 chiffres + QR + 4 Cartes Modes Visuelles + Actions -->
         <div class="card" style="margin-bottom:0; display:flex; flex-direction:column; justify-content:space-between;">
           <div>
             <div class="pair-code-box">
-              <div style="flex:1; min-width:150px;">
+              <div style="flex:1; min-width:140px;">
                 <div class="hint" style="font-weight:700; color:var(--text);">CODE DE JUMELAGE (1 SEULE FOIS)</div>
                 <div class="big-code" id="camPairCodeDisplay">--- ---</div>
-                <div class="hint" id="camNetworkSummary">Appuyez sur MARCHE pour activer le code et l'auto-détection Wi-Fi.</div>
+                <div class="hint" id="camNetworkSummary">Appuyez sur MARCHE pour activer le code et le direct.</div>
               </div>
               <div class="qr-box" id="camPairQr" style="display:none;"></div>
             </div>
 
-            <div style="display:flex; flex-direction:column; gap:9px;">
-              <button class="btn btn-block" id="btnCycleVideoDevice" type="button">📷 Optique : Détection automatique</button>
-              <button class="btn btn-accent btn-block" id="btnScanUsb" type="button">🔌 Scanner Webcam USB (Box Android)</button>
+            <div class="hint" style="font-weight:700; color:var(--text); margin-bottom:6px;">MODE DE SURVEILLANCE</div>
+            <div class="mode-cards-grid" id="camVisualModeGrid">
+              <button class="mode-card active" data-vmode="security" type="button">
+                <span class="mc-ico">🛡️</span>
+                <span><strong>Sécurité</strong><small>Mouvement & bruit</small></span>
+              </button>
+              <button class="mode-card" data-vmode="baby" type="button">
+                <span class="mc-ico">👶</span>
+                <span><strong>Bébé</strong><small>Pleurs & berceuses</small></span>
+              </button>
+              <button class="mode-card" data-vmode="senior" type="button">
+                <span class="mc-ico">🧓</span>
+                <span><strong>Anciens</strong><small>Chute & SOS</small></span>
+              </button>
+              <button class="mode-card" data-vmode="teen" type="button">
+                <span class="mc-ico">🎒</span>
+                <span><strong>Ado</strong><small>Balise GPS</small></span>
+              </button>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">
+              <button class="btn btn-accent btn-block" id="btnOpenActiveModeSettings" type="button">⚙️ Réglages du mode Sécurité</button>
               <div class="grid-2">
-                <button class="btn" id="btnCamTorch" type="button">🔦 Torche</button>
-                <button class="btn" id="btnEcoScreen" type="button">🌙 Écran noir</button>
+                <button class="btn btn-sm" id="btnCycleVideoDevice" type="button">📷 Optique auto</button>
+                <button class="btn btn-sm" id="btnScanUsb" type="button">🔌 Webcam USB</button>
+              </div>
+              <div class="grid-2">
+                <button class="btn btn-sm" id="btnCamTorch" type="button">🔦 Torche</button>
+                <button class="btn btn-sm" id="btnEcoScreen" type="button">🌙 Écran noir</button>
               </div>
             </div>
-            <div id="usbScanResult" class="hint" style="margin-top:8px;"></div>
-          </div>
-
-          <div class="hint" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
-            Le micro de cette caméra est actif automatiquement pour vos appareils de surveillance. Utilisez <strong>⚙️ Options</strong> pour le nom, les modes (Bébé / Senior / Ado) ou le GPS.
+            <div id="usbScanResult" class="hint" style="margin-top:6px;"></div>
           </div>
         </div>
       </div>
@@ -255,6 +274,15 @@
     <div class="wrap with-bottom-nav">
       <!-- ONGLET 1 : MUR DE CAMÉRAS -->
       <div id="tab-cameras" class="mon-tab active">
+        <div class="row-between mon-toolbar" style="margin-bottom:8px;">
+          <div class="pill-group" id="monModeFilterPills">
+            <button class="q-pill active" data-mfilter="all" type="button">🖥️ Toutes</button>
+            <button class="q-pill" data-mfilter="security" type="button">🛡️ Sécurité</button>
+            <button class="q-pill" data-mfilter="baby" type="button">👶 Bébé</button>
+            <button class="q-pill" data-mfilter="senior" type="button">🧓 Anciens</button>
+            <button class="q-pill" data-mfilter="teen" type="button">🎒 Ado</button>
+          </div>
+        </div>
         <div class="row-between mon-toolbar" style="margin-bottom:10px;">
           <div class="pill-group" id="gridColsPills">
             <span class="badge ok" id="monCamCount">0 caméra</span>
@@ -310,6 +338,7 @@
                 <div style="flex:1; min-width:170px;">
                   <div class="mono" id="partyShareUrl" style="background:#0c1118; padding:8px; border-radius:8px; border:1px solid var(--border); margin-bottom:8px;"></div>
                   <div class="row">
+                    <button class="btn btn-ok btn-sm" id="btnShowPartyQrBig" type="button">📺 Afficher QR en grand</button>
                     <button class="btn btn-accent btn-sm" id="btnCopyPartyLink" type="button">📋 Copier</button>
                     <button class="btn btn-sm" id="btnSharePartyLink" type="button">📤 Envoyer</button>
                   </div>
@@ -504,12 +533,33 @@
 
       <div class="row" id="fsRemoteTools">
         <button class="btn btn-sm" id="btnRemoteFlip" type="button">🔄 Optique</button>
-        <button class="btn btn-sm" id="btnRemotePrivacy" type="button">👤 Silhouette</button>
         <button class="btn btn-sm" id="btnRemoteEco" type="button">🌙 Écran noir</button>
-        <select id="fsRemoteLullaby" style="width:auto; padding:6px 8px; font-size:12px;"></select>
-        <button class="btn btn-purple btn-sm" id="btnRemoteLullabyPlay" type="button">🎵 Berceuse</button>
-        <button class="btn btn-sm" id="btnRemoteLullabyStop" type="button">⏹️</button>
+        <span class="row" id="fsBabyTools" style="display:none;">
+          <select id="fsRemoteLullaby" style="width:auto; padding:6px 8px; font-size:12px;"></select>
+          <button class="btn btn-purple btn-sm" id="btnRemoteLullabyPlay" type="button">🎵 Berceuse</button>
+          <button class="btn btn-sm" id="btnRemoteLullabyStop" type="button">⏹️</button>
+        </span>
+        <span class="row" id="fsSeniorTools" style="display:none;">
+          <button class="btn btn-sm" id="btnRemotePrivacy" type="button">👤 Silhouette intimité</button>
+        </span>
+        <span class="row" id="fsTeenTools" style="display:none;">
+          <button class="btn btn-accent btn-sm" id="btnFsTeenMap" type="button">🗺️ Position Ado</button>
+        </span>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE QR CODE SOIRÉE PLEIN ÉCRAN (TV / TÉLÉPHONE) ==================== -->
+  <div id="partyQrBigModal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:440px; text-align:center;">
+      <div class="row-between" style="margin-bottom:10px;">
+        <h3 style="margin:0;">🎉 QR Code Invités — Retour de Soirée</h3>
+        <button class="btn btn-sm" id="btnClosePartyQrBig" type="button">✕ Fermer</button>
+      </div>
+      <p class="hint" style="margin:0 0 12px;">Scannez ce QR Code avec l'appareil photo de votre téléphone avant de partir (zéro appli à installer).</p>
+      <div class="qr-box" id="partyQrBigBox" style="padding:12px;"></div>
+      <div class="big-code" id="partyQrBigCode" style="margin-top:10px;">------</div>
+      <div class="hint" id="partyQrBigTitle" style="margin-top:4px;"></div>
     </div>
   </div>
 

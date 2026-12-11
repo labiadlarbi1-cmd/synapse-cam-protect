@@ -190,6 +190,24 @@ input[type="text"], input[type="password"], input[type="url"], input[type="tel"]
   background: rgba(56, 189, 248, 0.16); border-color: var(--accent); color: #e0f2fe;
 }
 
+/* Cartes visuelles des 4 modes (Sécurité / Bébé / Anciens / Ado) */
+.mode-cards-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+}
+.mode-card {
+  display: flex; align-items: center; gap: 9px; text-align: left;
+  padding: 9px 10px; border-radius: 11px;
+  background: #0e141c; border: 1.5px solid var(--border);
+  color: var(--text); cursor: pointer; transition: border-color 0.14s ease, background 0.14s ease;
+}
+.mode-card:hover { border-color: var(--accent); background: var(--panel-2); }
+.mode-card.active {
+  border-color: var(--ok); background: rgba(52, 211, 153, 0.12);
+}
+.mode-card .mc-ico { font-size: 24px; line-height: 1; flex-shrink: 0; }
+.mode-card strong { display: block; font-size: 13px; font-weight: 800; color: var(--text); }
+.mode-card small { display: block; font-size: 10.5px; color: var(--muted); margin-top: 1px; }
+
 /* Encadré Code 6 chiffres sobre */
 .pair-code-box {
   display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
