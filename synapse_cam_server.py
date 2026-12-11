@@ -341,7 +341,11 @@ async def handle_ws_message(conn: ClientConn, msg: dict):
 
         conn.role = "camera"
         conn.cam_token = tok
-        conn.pair_code = gen_pair_code()
+        req_code = re.sub(r"[^0-9]", "", str(msg.get("pairCode") or ""))
+        if len(req_code) == 6 and (req_code not in cameras_by_code or cameras_by_code.get(req_code) == tok):
+            conn.pair_code = req_code
+        else:
+            conn.pair_code = gen_pair_code()
         conn.name = (msg.get("name") or "Caméra").strip()[:64]
         conn.zone = (msg.get("zone") or "Sécurité").strip()[:32]
         conn.mode = (msg.get("mode") or "security").strip()[:24]

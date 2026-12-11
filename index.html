@@ -432,11 +432,14 @@
 
       <div class="divider"></div>
       <div>
-        <strong style="font-size:13px; color:var(--ok);">🔑 À distance (4G/5G) — Code à 6 chiffres ou Appareil photo</strong>
-        <p class="hint" style="margin:4px 0 8px;">Tapez les 6 chiffres affichés sur la Box / PC, ou <strong>scannez le QR Code avec l'appareil photo normal de votre téléphone</strong> :</p>
+        <strong style="font-size:13px; color:var(--ok);">🔑 À distance (4G/5G) — Code 6 chiffres ou Scanner QR</strong>
+        <p class="hint" style="margin:4px 0 8px;">Scannez le QR Code affiché sur la TV avec votre téléphone, ou tapez les 6 chiffres :</p>
         <input type="text" id="inputPairCode" class="code-input-big" maxlength="7" placeholder="382 470" inputmode="numeric">
         <div id="pairStatusMsg" class="hint" style="margin-top:8px; min-height:20px; font-weight:700;"></div>
-        <button class="btn btn-ok btn-block btn-lg" id="btnPairByCode" style="margin-top:8px;" type="button">✅ Relier cette caméra</button>
+        <div class="grid-2" style="margin-top:8px;">
+          <button class="btn btn-ok btn-lg" id="btnPairByCode" type="button">✅ Relier</button>
+          <button class="btn btn-accent btn-lg" id="btnOpenPhoneQr" type="button">📷 Scanner le QR</button>
+        </div>
       </div>
     </div>
   </div>

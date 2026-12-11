@@ -164,16 +164,23 @@ window.SynapseQR = (() => {
       }
     }
 
-    // Reserve format & dark module
-    for (let i = 0; i <= 8; i++) { setMod(8, i, false, true); setMod(i, 8, false, true); }
+    // Reserve format & dark module (SANS écraser la ligne de timing à l'index 6 !)
+    for (let i = 0; i <= 8; i++) {
+      if (i !== 6) {
+        setMod(8, i, false, true);
+        setMod(i, 8, false, true);
+      }
+    }
     for (let i = 0; i < 8; i++) { setMod(8, size - 1 - i, false, true); setMod(size - 1 - i, 8, false, true); }
     setMod(size - 8, 8, true, true);
 
-    // Version info for ver >= 7
+    // Version info for ver >= 7 (BCH 18,6 corrigé ISO-18004)
     if (ver >= 7) {
-      let rem = ver;
-      for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
-      const vbits = (ver << 12) | rem;
+      let rem = ver << 12;
+      for (let i = 5; i >= 0; i--) {
+        if ((rem >>> (i + 12)) & 1) rem ^= (0x1f25 << i);
+      }
+      const vbits = (ver << 12) | (rem & 0xfff);
       for (let i = 0; i < 18; i++) {
         const bit = ((vbits >>> i) & 1) !== 0;
         const a = size - 11 + (i % 3);

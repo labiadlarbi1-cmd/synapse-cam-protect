@@ -16,6 +16,10 @@
     return "cam_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
 
+  function genPairCode6() {
+    return String(100000 + Math.floor(Math.random() * 900000));
+  }
+
   function formatCode6(code) {
     const d = String(code || "").replace(/[^0-9]/g, "");
     return d.length === 6 ? `${d.slice(0, 3)} ${d.slice(3)}` : (d || "--- ---");
@@ -164,6 +168,7 @@
     try {
       const s = JSON.parse(localStorage.getItem("synapse_cam_protect_v3") || "{}");
       state.camToken = s.camToken || genCamToken();
+      state.pairCode = (s.pairCode && /^\d{6}$/.test(s.pairCode)) ? s.pairCode : genPairCode6();
       state.cloudUrl = s.cloudUrl || DEFAULT_CLOUD_URL;
       state.camQuality = s.camQuality || "720p";
       state.camZone = s.camZone || "Sécurité";
@@ -197,7 +202,7 @@
     try {
       localStorage.setItem("synapse_cam_protect_v3", JSON.stringify({
         savedRole: (state.role === "camera" || state.role === "monitor") ? state.role : null,
-        camToken: state.camToken, cloudUrl: state.cloudUrl, camQuality: state.camQuality,
+        camToken: state.camToken, pairCode: state.pairCode, cloudUrl: state.cloudUrl, camQuality: state.camQuality,
         camName: $("camNameInput").value.trim(), camZone: state.camZone,
         pairedCameras: state.pairedCameras, settings: state.settings,
       }));
@@ -473,11 +478,12 @@
   }
 
   function renderCameraPairCode() {
+    if (!state.pairCode || !/^\d{6}$/.test(state.pairCode)) state.pairCode = genPairCode6();
     $("camPairCodeDisplay").textContent = formatCode6(state.pairCode);
-    const qrPayload = JSON.stringify({ c: state.pairCode, t: state.camToken, l: state.lanHubUrl || "", r: state.cloudUrl || "" });
+    // QR Code ultra-court (Version 3 = gros carrés nets scannables à 3 m sur la TV !)
     const base = state.cloudUrl || state.lanHubUrl || window.location.origin;
-    const url = `${base}/?addcam=${encodeURIComponent(btoa(unescape(encodeURIComponent(qrPayload))))}`;
-    $("camPairQr").innerHTML = window.SynapseQR.toSvg(url, 120);
+    const url = `${base}/?c=${state.pairCode}`;
+    $("camPairQr").innerHTML = window.SynapseQR.toSvg(url, 152);
     $("camPairQr").style.display = "inline-block";
     const parts = [];
     if (state.lanHubUrl) parts.push(`Wi-Fi Local (${state.lanHubUrl})`);
@@ -596,8 +602,12 @@
     btn.textContent = "🔴 ARRÊT — Couper la caméra";
     btn.classList.remove("btn-ok"); btn.classList.add("btn-danger");
 
+    if (!state.pairCode || !/^\d{6}$/.test(state.pairCode)) state.pairCode = genPairCode6();
+    saveConfig();
+    renderCameraPairCode();
+
     const makeAuth = () => ({
-      type: "register-camera", camToken: state.camToken,
+      type: "register-camera", camToken: state.camToken, pairCode: state.pairCode,
       name: $("camNameInput").value.trim() || "Cam 1 / Salon",
       zone: state.camZone, mode: state.cameraMode, meta: buildCameraMeta(),
     });
@@ -1205,8 +1215,14 @@
   window.onSynapseDeepLink = (queryStr) => {
     try {
       const params = new URLSearchParams(String(queryStr || "").replace(/^\?/, ""));
+      const shortCode = params.get("c");
       const add = params.get("addcam");
-      if (add) {
+      if (shortCode) {
+        enterMonitorRole();
+        openAddCamModal();
+        $("inputPairCode").value = formatCode6(shortCode);
+        submitPairCode(shortCode);
+      } else if (add) {
         enterMonitorRole();
         const d = JSON.parse(decodeURIComponent(escape(atob(add))));
         if (d.r) { state.cloudUrl = d.r; $("setCloudUrl").value = d.r; saveConfig(); }
@@ -1602,6 +1618,14 @@
     $("btnCloseAddCam").onclick = closeAddCamModal;
     $("btnScanLanNow").onclick = () => { startLanDiscovery(); renderLanDiscoveredList(); toast("📡 Scan Wi-Fi lancé…"); };
     $("btnPairByCode").onclick = () => submitPairCode($("inputPairCode").value);
+    $("btnOpenPhoneQr").onclick = () => {
+      if (isAndroid && typeof window.SynapseAndroid.openPhoneQrScanner === "function") {
+        setPairStatus("📷 Scanner du téléphone ouvert — visez le QR Code sur la TV puis touchez le lien !");
+        window.SynapseAndroid.openPhoneQrScanner();
+      } else {
+        setPairStatus("📷 Ouvrez l'appareil photo de votre téléphone et visez le QR Code sur la TV.", false);
+      }
+    };
     $("btnClearAlerts").onclick = () => { state.alerts = []; $("alertList").innerHTML = '<div class="hint">Aucune alerte.</div>'; };
     $("btnMonBgAudio").onclick = () => {
       state.bgAudioEnabled = !state.bgAudioEnabled; $("btnMonBgAudio").textContent = `🎧 Fond : ${state.bgAudioEnabled ? "ON" : "OFF"}`;
@@ -1715,6 +1739,13 @@
     const params = new URLSearchParams(window.location.search);
     if (params.get("share")) { enterMonitorRole(params.get("share")); return; }
     if (params.get("party")) { enterMonitorRole(); showMonitorTab("party"); $("guestPartyCodeInput").value = params.get("party").toUpperCase(); return; }
+    if (params.get("c")) {
+      enterMonitorRole();
+      openAddCamModal();
+      $("inputPairCode").value = formatCode6(params.get("c"));
+      submitPairCode(params.get("c"));
+      return;
+    }
     if (params.get("addcam")) {
       enterMonitorRole();
       try { const d = JSON.parse(decodeURIComponent(escape(atob(params.get("addcam"))))); if (d.r) { state.cloudUrl = d.r; $("setCloudUrl").value = d.r; saveConfig(); } submitPairCode(d.c, d.l || d.r, d.t); } catch (_) {}
